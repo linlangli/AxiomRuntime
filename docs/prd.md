@@ -81,6 +81,7 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 | 图片生成 | `ai image 51talk-image "提示词"` | 使用指定 Provider 的默认图片模型生成并安全保存 |
 | 远程执行 | Telegram Bot | 手机上跑，带进度和审批 |
 | Codex 桌面端配置 | `ai set codex` | 原子写 + 失败回滚 + 重启时清理旧凭证环境 |
+| Codex 网关 Claude 模型验证 | `ai codex-gateway` 菜单 / `ai web` | 可选模型或扫描未验证目录，明确请求成本，不改变登录或路由 |
 | 环境诊断 | `ai doctor` | 自动修复损坏的内部状态文件 |
 | 内网 API | `npm run server` | OpenAI 兼容 + Agent Run |
 
@@ -596,7 +597,7 @@ Provider 切换只更新 Codex App 用户级配置，不迁移已有原生历史
 
 ## 10. 已知限制
 
-- 🟡 Codex 桌面账号保留与模型菜单集成：Web 与 CLI（含交互）提供总开关、独立 Provider 名单和恢复入口。总开关备份并切换新对话的路由，名单配置不改写 Codex。需重开桌面端并保持网关宿主进程运行。真实 macOS 菜单、账户推理与第三方工具调用仍需验收。
+- 🟡 Codex 桌面账号保留与模型菜单集成：Web 与 CLI（含交互）提供总开关、独立 Provider 名单和恢复入口。总开关备份并切换新对话的路由，名单配置不改写 Codex。macOS 用用户级 LaunchAgent 托管，终端或 Web 关闭不切换路由，手动关闭才卸载。经验证的 Claude 可使用 Messages 流式文本与标准函数工具；支持视觉的上游可接收本地图片附件，仍不支持服务端压缩。切换路由后需重开桌面端；真实 macOS 桌面界面仍需验收。
 
 用户会实际遇到的限制，按影响排序。
 

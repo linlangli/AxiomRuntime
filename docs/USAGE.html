@@ -839,9 +839,16 @@ ai codex-gateway off
 ai codex-gateway status
 ai codex-gateway provider list
 ai codex-gateway provider on "Nexus"
-ai codex-gateway provider off "Nexus"</pre>
+ai codex-gateway provider off "Nexus"
+ai codex-gateway provider models kunkun
+ai codex-gateway provider verify-claude kunkun claude-opus-4-6
+ai codex-gateway provider scan-claude kunkun</pre>
             <p>直接运行 <code>ai codex-gateway</code> 或在 <code>ai</code> 菜单选择「Codex 统一网关」可交互操作。切换总开关后完全退出并重开 Codex，再新建聊天；不会退出账号或迁移旧聊天。开启后，官方与第三方模型均走本机网关，第三方只收到推理所需的上下文和自身认证，不收到官方凭据。关闭后，新聊天使用原生 OpenAI。</p>
-            <p>保持启动网关的 Web 或 CLI 进程运行；停止进程不会恢复配置。若桌面打不开，先在终端执行 <code>ai codex-gateway off</code>；若配置损坏，退出后使用 Runtime 配置目录内 <code>codex-desktop/recovery-*/恢复 Codex.command</code>，选择切换前的备份。</p>
+            <p>发往第三方时，桌面端无 <code>call_id</code> 的 Pages 快照会作为文本参考上下文转发；正常工具调用和官方模型请求不变。已有网关进程需重启以加载此兼容处理。</p>
+            <p>Claude 可通过 Anthropic Messages 接入。CLI 菜单可选 Provider 和模型进行验证，也可刷新目录并扫描未验证的模型；Web 在「Codex 桌面端统一网关 → Claude 模型验证」提供对应操作。刷新目录不调用模型。每个模型最多发送两次合成请求检查流式文本与工具回传，可能计费；交互操作在发送前确认，非交互扫描命令直接执行。扫描跳过已通过的模型，逐个报告结果；通过后仅在 Provider 已接入时加入菜单。验证不写 Codex 配置，也不更改登录或接入状态。</p>
+            <p>上游支持视觉时，可发送本地图片附件（PNG、JPEG、GIF、WebP，单张最多 5 MiB）；网关不下载外链或解析文件 ID。仍不支持远程上下文压缩或 OpenAI 专用工具。</p>
+            <p>macOS 使用当前登录用户的 LaunchAgent 托管网关；关闭终端或 Web 不会停止网关，下次登录 macOS 时继续启动。<code>ai codex-gateway status</code> 分别报告保存的路由和后台状态，日志在 Runtime 配置目录的 <code>codex-desktop/service.log</code>。如果旧版前台网关还在运行，先退出旧进程，再用 <code>ai codex-gateway start</code> 或 Web 的「启动后台服务」迁移。</p>
+            <p>执行 <code>ai codex-gateway off</code> 或在 Web 取消勾选，会先恢复原生路由，再卸载后台服务。若配置损坏，退出桌面后使用 Runtime 配置目录内 <code>codex-desktop/recovery-*/恢复 Codex.command</code>，选择切换前的备份，再执行 <code>ai codex-gateway off</code> 清理服务。</p>
             <h2>Codex 本机用量采集</h2>
             <p>运行记录同时显示「Codex App 回合」和「Codex CLI · ChatGPT」，复用采集开关和起点。按原生回合 ID 关联状态、模型与时间；中止或证据缺失显示未知。App 回合显示会话配置 Provider，来自原生会话元数据。它是任务回合，不是单次模型请求；汇总明确上下文中唯一未结束回合的已观测 Token，不推断实际 Provider、成本、重试或切换。最多展示最近 100 个回合，受增量扫描限制，可能需多次刷新追上。</p>
             <p>用量统计默认显示今天的 UTC 自然日。Web 日志流水支持时间和 Provider 筛选、搜索及 CSV/JSON 导出；通过刷新按钮手动刷新，用量统计页仅展示用量记录；时间按浏览器本地时区显示，Token 按 k、w、亿缩写，不可用时显示 —，导出保留原始值。</p>

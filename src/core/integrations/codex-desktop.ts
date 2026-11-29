@@ -14,25 +14,28 @@ import { SettingsInputError } from "../config/service-exposure.js";
 import { isModelCompatible } from "../models/model-filter.js";
 import type { Provider } from "../types.js";
 import { atomicWriteFile, setTopLevelTomlString } from "./codex-provider-config.js";
+import { desktopClaudeVerificationKey, isDesktopClaudeModel, readDesktopClaudeVerifications } from "./codex-desktop-claude-verification.js";
 
 export const desktopOrigin = "https://127.0.0.1:48567";
 export const desktopProviderId = "axiom-desktop";
 export const desktopDir = () => path.join(getConfigRoot(), "codex-desktop");
 export const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
 
-export function desktopModels(provider: Provider, catalog: string[]) {
+export function desktopModels(provider: Provider, catalog: string[], claudeVerifications: ReadonlySet<string> = new Set()) {
   return [...new Set([provider.model, ...catalog])].filter(model => {
     if (!model || /image|dall-e|audio|speech|tts|transcrib|embed|rerank|moderat|video|whisper/i.test(model)) return false;
-    return isModelCompatible("codex", model) || provider.requestProfile?.verifiedProtocols.includes("openai");
+    return isModelCompatible("codex", model) || provider.requestProfile?.verifiedProtocols.includes("openai") ||
+      (isDesktopClaudeModel(model) && claudeVerifications.has(desktopClaudeVerificationKey(provider, model)));
   });
 }
 
 export async function desktopRoutes() {
-  const [providers, cache] = await Promise.all([readProviders(), readCache()]);
+  const [providers, cache, claudeVerifications] = await Promise.all([readProviders(), readCache(), readDesktopClaudeVerifications()]);
   return providers.filter(provider => provider.codexDesktop).flatMap(provider =>
-    desktopModels(provider, cache.providers[provider.name]?.models ?? [])
+    desktopModels(provider, cache.providers[provider.name]?.models ?? [], claudeVerifications)
       .map(model => ({
-        provider, model, alias: "axiom-" + createHash("sha256").update(JSON.stringify([provider.name, model])).digest("hex").slice(0, 24)
+        provider, model, claude: isDesktopClaudeModel(model) && claudeVerifications.has(desktopClaudeVerificationKey(provider, model)),
+        alias: "axiom-" + createHash("sha256").update(JSON.stringify([provider.name, model])).digest("hex").slice(0, 24)
       })));
 }
 
@@ -70,7 +73,7 @@ export async function getDesktopGatewayStatus() {
 export async function setDesktopGatewayProvider(name: string, enabled: boolean) {
   if (enabled) {
     const provider = await getProviderStatus(name);
-    if (!desktopModels(provider, provider.models).length) throw new SettingsInputError("当前目录中没有可集成的 Codex 模型。");
+    if (!desktopModels(provider, provider.models, await readDesktopClaudeVerifications()).length) throw new SettingsInputError("当前目录中没有可集成的 Codex 模型。");
   }
   await updateProvider(name, { codexDesktop: enabled });
 }

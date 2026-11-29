@@ -359,11 +359,17 @@ ai image recover "./.ai-image-recovery/响应记录.json"       # 本地恢复�
 
 **桌面模型菜单集成（与下面的旧式账号切换命令独立）：** 在 macOS 上先运行随包的 `scripts/setup-codex-desktop-tls.command`，确认证书指纹并手动同意信任本机 HTTPS 叶证书。也可自行提供受本机 Codex 信任、SAN 包含 127.0.0.1 的 `localhost.pem` / `localhost-key.pem`，放在 Runtime 配置根目录的 `codex-desktop/`，私钥权限 0600。不要禁用 TLS 检查。
 
-1. 在 `ai web` 的「本地配置 → 服务配置 → Codex 桌面端统一网关」开启总开关，或运行 `ai codex-gateway start`。启动 HTTPS 成功后才备份并切换 Codex 配置；不会替换已有其他自定义 Provider，也不会接管已有全局 `model_catalog_json` 的配置。
-2. 通过名单开关或 `ai codex-gateway provider on "Nexus"` 接入第三方；用 `provider off "Nexus"` 移除，`provider list` 查看。名单不切换 Codex 路由、不依赖证书，移除后旧菜单项也不能发起新请求。仅列出默认或缓存中符合筛选条件的模型；上游须支持原生 Responses 和所需工具。
+1. 在 `ai web` 的「本地配置 → 服务配置 → Codex 桌面端统一网关」开启总开关，或运行 `ai codex-gateway start`。后台 HTTPS 健康检查成功后才备份并切换 Codex 配置；不会替换已有其他自定义 Provider，也不会接管已有全局 `model_catalog_json` 的配置。
+2. 通过名单开关或 `ai codex-gateway provider on "Nexus"` 接入第三方；用 `provider off "Nexus"` 移除，`provider list` 查看。名单不切换 Codex 路由、不依赖证书，移除后旧菜单项也不能发起新请求。通常上游须支持原生 Responses；Claude 可单独验证 Anthropic Messages 路由。
 3. 总开关改动后，完全退出并重开 Codex，再新建对话。网关模式中可在同一条对话选官方或「Provider · 模型」；两者都先经过 AxiomRuntime，切到第三方会发送本轮所需上下文。关闭总开关或执行 `ai codex-gateway off` 后，新对话使用原生 OpenAI，第三方名单和登录凭据不变；不会迁移已有聊天。目录未更新时请重开应用。
-4. `ai codex-gateway` 或无参数 `ai` 菜单可交互操作；`ai codex-gateway status` 显示保存的路由。网关只监听本机 HTTPS 48567，Web 和 CLI 复用同一个本机监听器。保持最先启动网关的进程运行；停止它不会重置路由，需切回原生时先关闭总开关。旧版已启用的配置沿用总开关开启状态。
-5. 若无法使用桌面端，优先在终端执行 `ai codex-gateway off`。若配置损坏，退出桌面端后可双击 Runtime 配置目录 `codex-desktop/recovery-*/恢复 Codex.command`，选切换到网关前的备份；脚本先另存现配置再恢复整份备份，不触碰账号。撤销证书信任可运行 `security remove-trusted-cert "$HOME/.ai-gateway/codex-desktop/localhost.pem"`（自定义根目录请替换路径）。
+4. CLI 与 Web 共用 macOS 登录用户的 LaunchAgent，只监听本机 HTTPS 48567；启动命令返回、关闭终端或退出 Web 均不停服务。网关异常退出由 launchd 重启；保持启用时，下次登录 macOS 自动启动。`ai codex-gateway status` 分别显示保存的路由和后台服务状态；日志在 Runtime 配置根目录的 `codex-desktop/service.log`。如果旧版的前台网关仍占用端口，先退出原网关进程，然后在新终端运行 `ai codex-gateway start`，或重开新版 Web 后点「启动后台服务」，不用先取消勾选。
+5. 若无法使用桌面端，优先执行 `ai codex-gateway off`，或在 Web 取消勾选；先恢复原生路由，再卸载 LaunchAgent。若配置损坏，退出桌面端后可双击 Runtime 配置目录 `codex-desktop/recovery-*/恢复 Codex.command`，选切换到网关前的备份；脚本先另存现配置再恢复整份备份，不触碰账号。恢复后可再运行 `ai codex-gateway off` 清理后台服务。撤销证书信任可运行 `security remove-trusted-cert "$HOME/.ai-gateway/codex-desktop/localhost.pem"`（自定义根目录请替换路径）。
+
+发往第三方时，桌面端无 `call_id` 的 Pages 快照会作为文本参考上下文转发；正常工具调用和官方模型请求不变。升级后若需让已托管网关加载新代码，请执行 `ai codex-gateway off` 后再 `ai codex-gateway start`。
+
+**Claude 模型**：运行 `ai codex-gateway`，可从菜单刷新目录并查看状态、选择一个模型验证，或刷新目录并扫描未验证的模型。在 `ai web` 的「本地配置 → 服务配置 → Codex 桌面端统一网关 → Claude 模型验证」也可选 Provider，执行相同操作，Provider 的默认模型不必是 Claude。刷新目录不发送推理请求；上游目录刷新失败时保留缓存。扫描刷新目录后按确认的名单逐个验证，跳过已通过的模型，分别显示通过、未通过和待确认，不在打开页面或启动时自动消耗额度。
+
+脚本可用 `ai codex-gateway provider models kunkun` 查看验证状态、`ai codex-gateway provider verify-claude kunkun claude-opus-4-6` 验证指定模型，或用 `ai codex-gateway provider scan-claude kunkun` 扫描；扫描在非交互终端直接执行。每个模型最多发送两次真实请求（可能计费），只使用固定样例和合成工具结果，不携带聊天内容。通过后，Provider 已接入时模型会加入网关目录；验证不会更改 Codex 配置、登录或 Provider 的接入状态。若没看到新增模型则重开 Codex。Claude 路由支持流式文本、标准函数工具与本地图片附件（PNG、JPEG、GIF、WebP，单张最多 5 MiB）；图片会发送给所选 Provider，仍需上游支持视觉。网关不读取图片路径、不下载外链，也不转用其他平台的文件 ID。远程上下文压缩与 OpenAI 专用工具仍不支持；混合模型历史含不兼容内容时请选择新聊天。
 
 上一节的 `ai use codex` 只影响本次执行。如果你想**持久**改掉 Codex App 的配置，用 `ai set codex`。
 

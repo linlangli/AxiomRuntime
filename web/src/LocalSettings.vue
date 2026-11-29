@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ArrowRight, Check, Copy, Plus, RefreshCw, ShieldCheck, X } from 'lucide-vue-next'
 import { api, type Dashboard, type ProviderStatus } from './console-api'
 import ClaudeSettings from './ClaudeSettings.vue'
+import CodexGatewayModels from './CodexGatewayModels.vue'
 
 const props = defineProps<{ data: Dashboard }>()
 const emit = defineEmits<{ reload: []; notice: [message: string] }>()
@@ -16,6 +17,15 @@ const originalProvider = ref<ProviderStatus | null>(null)
 const providerForm = ref({ name: '', baseUrl: '', apiKey: '', model: '', mode: 'auto', level: 1 })
 const providers = computed(() => props.data.providers.filter(provider => `${provider.name} ${provider.model}`.toLowerCase().includes(search.value.toLowerCase())))
 const desktopGatewayEnabled = computed(() => props.data.codex.providerId === 'axiom-desktop')
+const desktopGatewayRunning = ref<boolean | null>(null)
+watch(() => [section.value, props.data], ([current], _, onCleanup) => {
+  if (current !== '服务配置') return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  void api<{ running: boolean | null }>('/api/codex/desktop/gateway', { signal: controller.signal })
+    .then(status => { if (!controller.signal.aborted) desktopGatewayRunning.value = status.running })
+    .catch(() => { if (!controller.signal.aborted) desktopGatewayRunning.value = null })
+}, { immediate: true })
 const route = computed(() => [...props.data.providers].filter(provider => provider.level > 0).sort((first, second) => first.level - second.level))
 const mode = ref<'provider' | 'chatgpt' | 'proxy'>(props.data.codex.providerId === 'openai' ? 'chatgpt' : 'provider')
 const codexProvider = ref(props.data.codex.runtimeProviderName ?? '')
@@ -131,13 +141,17 @@ function copy(text: string) { void navigator.clipboard.writeText(text).then(() =
     <section class="card"><h2>Codex 桌面端统一网关</h2>
       <label class="file-row"><span>启用 Codex 统一网关</span><input type="checkbox" role="switch" :checked="desktopGatewayEnabled" :disabled="busy"
         @click.prevent="preview('切换 Codex 桌面路由', { enabled: !desktopGatewayEnabled }, { enabled: desktopGatewayEnabled }, '/api/codex/desktop/gateway')" /></label>
-      <p>开启后，官方及已接入的第三方模型都经本机网关。首次需配置本机 HTTPS（见帮助），并保持网关宿主运行。关闭后，新聊天恢复原生 OpenAI。切换总开关后请完全退出并重开 Codex，再新建聊天；不会更改登录或迁移已有聊天。</p>
+      <p>开启后，官方及已接入的第三方模型都经本机网关。首次需配置本机 HTTPS（见帮助）。macOS 在后台托管网关，关闭 Web 或终端不会停用；取消勾选会停用后台服务并恢复原生 OpenAI。切换路由后请完全退出并重开 Codex，再新建聊天；不会更改登录或迁移已有聊天。</p>
+      <div class="file-row"><span>后台网关：{{ desktopGatewayRunning === true ? '运行中' : desktopGatewayRunning === false ? '未运行' : '状态未知' }}</span>
+        <button v-if="desktopGatewayEnabled && desktopGatewayRunning !== true" type="button" class="button" :disabled="busy" @click="preview('启动后台网关', { enabled: true }, {}, '/api/codex/desktop/gateway')">启动后台服务</button>
+      </div>
       <h3>第三方 Provider 名单</h3>
       <p>可在网关关闭时预先配置名单，不会改变 Codex 路由。使用第三方模型会把本轮所需对话和工具结果发送给它。</p>
-      <label v-for="provider in providers" :key="provider.name" class="file-row">
-        <span>{{ provider.name }}</span><input type="checkbox" role="switch" :checked="!!provider.codexDesktop" :disabled="busy"
-          @click.prevent="preview('修改 Codex 桌面集成', { name: provider.name, enabled: !provider.codexDesktop }, { name: provider.name, enabled: !!provider.codexDesktop }, '/api/codex/desktop')" />
-      </label>
+      <div v-for="provider in providers" :key="provider.name">
+        <label class="file-row"><span>{{ provider.name }}</span><input type="checkbox" role="switch" :checked="!!provider.codexDesktop" :disabled="busy"
+          @click.prevent="preview('修改 Codex 桌面集成', { name: provider.name, enabled: !provider.codexDesktop }, { name: provider.name, enabled: !!provider.codexDesktop }, '/api/codex/desktop')" /></label>
+      </div>
+      <CodexGatewayModels :providers="data.providers" />
     </section>
     <div class="provider-grid"><section v-for="provider in providers" :key="provider.name" class="card provider-card"><div class="card-head"><div class="provider-avatar">{{ provider.name.slice(0, 1).toUpperCase() }}</div><span class="pill" :class="provider.health">{{ provider.health === 'ok' ? '健康' : provider.health === 'error' ? '异常' : '待验证' }}</span></div><h2>{{ provider.name }}</h2><p class="break-word">{{ provider.baseUrl }}</p><div class="provider-facts"><span>默认模型<strong>{{ provider.model || '未设置' }}</strong></span><span>切换顺序<strong>{{ provider.level ? `第 ${provider.level} 位` : '仅显式选择' }}</strong></span><span>凭证状态<strong>{{ provider.credentialConfigured ? '已配置' : '缺失' }}</strong></span><span>出站代理<strong>{{ provider.proxyUrl || '继承默认' }}</strong></span></div><div class="button-row"><button class="button" :disabled="busy" @click="request('/api/providers/refresh', { name: provider.name })"><RefreshCw :size="13" />检查</button><button class="button" :disabled="busy" @click="editProvider(provider)">编辑</button><button class="link-button danger-text" :disabled="busy" @click="preview('删除服务商', { name: provider.name }, {}, `/api/providers/${encodeURIComponent(provider.name)}`, 'DELETE')">删除</button></div></section></div>
     <div v-if="!providers.length" class="empty card">暂无匹配的服务商，添加第一个 Provider 开始使用。</div>

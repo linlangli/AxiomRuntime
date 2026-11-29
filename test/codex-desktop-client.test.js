@@ -9,13 +9,14 @@ import path from 'node:path';
 import readline from 'node:readline';
 import test from 'node:test';
 import { Response } from 'undici';
-import { desktopDir, desktopOrigin, desktopSecret, registerDesktopGateway } from '../dist/core/integrations/codex-desktop.js';
+import { desktopDir, desktopOrigin, desktopRoutes, desktopSecret, registerDesktopGateway } from '../dist/core/integrations/codex-desktop.js';
+import { verifyDesktopClaudeModel } from '../dist/core/integrations/codex-desktop-claude-verification.js';
 import { writeProviders } from '../dist/core/config/providers-store.js';
 import { desktopHandler } from '../dist/server/codex-desktop.js';
 
 const binary = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
 
-test('bundled desktop backend discovers the relay and switches official → relay → official over verified TLS', { skip: !existsSync(binary) }, async () => {
+test('bundled desktop backend switches official, Responses relay, and Claude with tool round trips over TLS', { skip: !existsSync(binary) }, async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'axiom-desktop-client-'));
   const originalEnv = { ...process.env };
   const config = path.join(home, '.codex');
@@ -31,8 +32,24 @@ test('bundled desktop backend discovers the relay and switches official → rela
     const secret = await desktopSecret();
     const models = [{ slug: 'gpt-unit', display_name: 'Official', description: 'Test', base_instructions: 'Help with coding.', shell_type: 'shell_command', supported_reasoning_levels: [], visibility: 'list', supported_in_api: true, priority: 0, support_verbosity: false, truncation_policy: { mode: 'tokens', limit: 10000 }, experimental_supported_tools: [] }];
     const turns = [];
+    const claudeCalls = [];
+    const claudeUpstream = async (url, options) => {
+      assert.equal(String(url), 'https://claude.invalid/v1/messages');
+      assert.deepEqual(options.headers, { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': 'claude-key' });
+      const payload = JSON.parse(options.body);
+      claudeCalls.push(payload);
+      const last = payload.messages.at(-1).content[0];
+      const tool = last.type !== 'tool_result';
+      const events = [{ type: 'message_start', message: { usage: { input_tokens: 9, cache_read_input_tokens: 2 } } },
+        { type: 'content_block_start', index: 0, content_block: tool ? { type: 'tool_use', id: 'toolu_fixture', name: 'axiom_probe', input: {} } : { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: tool ? { type: 'input_json_delta', partial_json: '{}' } : { type: 'text_delta', text: last.content[0].text } },
+        { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: tool ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 3 } },
+        { type: 'message_stop' }];
+      return new Response(events.map(event => `data: ${JSON.stringify(event)}\r\n\r\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
+    };
     const handler = desktopHandler(secret, async (url, options) => {
       if (String(url).includes('/models')) return Response.json({ models });
+      if (String(url).includes('/messages')) return claudeUpstream(url, options);
       const body = JSON.parse(options.body);
       const message = turns.length === 1 ? { id: 'fc_1', type: 'function_call', name: 'axiom_probe', arguments: '{}', call_id: 'call_test' } :
         { id: 'msg_' + turns.length, type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ack-' + turns.length }] };
@@ -51,7 +68,13 @@ test('bundled desktop backend discovers the relay and switches official → rela
     await registerDesktopGateway(secret);
     await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replaceAll(desktopOrigin, `https://127.0.0.1:${server.address().port}`));
     await writeProviders([{ name: 'Relay', model: 'vendor-text', level: 0, mode: 'auto', baseUrl: 'https://relay.invalid/v1', apiKey: 'relay-key', codexDesktop: true,
-      requestProfile: { discoveryAuth: 'bearer', openaiAuth: 'bearer', anthropicAuth: 'x-api-key', verifiedProtocols: ['openai'] } }]);
+      requestProfile: { discoveryAuth: 'bearer', openaiAuth: 'bearer', anthropicAuth: 'x-api-key', verifiedProtocols: ['openai'] } },
+      { name: 'Claude', model: 'claude-opus-fixture', level: 0, mode: 'auto', baseUrl: 'https://claude.invalid/v1', apiKey: 'claude-key', codexDesktop: true }]);
+    assert.equal((await desktopRoutes()).some(route => route.claude), false);
+    await assert.rejects(verifyDesktopClaudeModel('Claude', undefined, async () => Response.json({}, { status: 500 })), /未加入模型目录/);
+    assert.equal((await desktopRoutes()).some(route => route.claude), false);
+    await verifyDesktopClaudeModel('Claude', undefined, claudeUpstream);
+    assert.equal((await desktopRoutes()).some(route => route.claude), true);
     await fs.writeFile(path.join(config, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'test-only-api-key' }));
     child = spawn(binary, ['app-server'], { cwd: home, stdio: ['pipe', 'pipe', 'ignore'], env: { ...env, CODEX_CA_CERTIFICATE: cert } });
     timer = setTimeout(() => child.kill('SIGKILL'), 25000);
@@ -63,16 +86,22 @@ test('bundled desktop backend discovers the relay and switches official → rela
     child.stdin.write('{"method":"initialized"}\n');
     const list = await rpc('model/list', {});
     const alias = list.data.find(model => model.displayName === 'Relay · vendor-text')?.model;
+    const claudeAlias = list.data.find(model => model.displayName === 'Claude · claude-opus-fixture')?.model;
     assert.ok(alias, 'relay absent from model/list: ' + list.data.map(model => model.displayName).join(', '));
+    assert.ok(claudeAlias, 'Claude absent from model/list');
     const { thread } = await rpc('thread/start', { cwd: home, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never',
       dynamicTools: [{ name: 'axiom_probe', description: 'Read an isolated fixture', inputSchema: { type: 'object', properties: {} } }] });
     const fixture = path.join(home, 'probe'); await fs.writeFile(fixture, 'read-only-tool-output');
-    for (const model of ['gpt-unit', alias, 'gpt-unit']) {
-      await rpc('turn/start', { threadId: thread.id, model, input: [{ type: 'text', text: 'isolated-marker' }] });
-      if (model === alias) {
+    const picture = path.join(home, 'fixture.png');
+    await fs.writeFile(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64'));
+    for (const model of ['gpt-unit', alias, claudeAlias, 'gpt-unit']) {
+      const input = [{ type: 'text', text: 'isolated-marker' }];
+      if (model === claudeAlias) input.push({ type: 'localImage', path: picture });
+      await rpc('turn/start', { threadId: thread.id, model, input });
+      if (model === alias || model === claudeAlias) {
         const call = await until(msg => msg.method === 'item/tool/call' || msg.method === 'turn/completed');
         assert.equal(call.params.tool, 'axiom_probe');
-        child.stdin.write(JSON.stringify({ id: call.id, result: { success: true, contentItems: [{ type: 'inputText', text: await fs.readFile(fixture, 'utf8') }] } }) + '\n');
+        child.stdin.write(JSON.stringify({ id: call.id, result: { success: true, contentItems: [{ type: 'inputText', text: (await fs.readFile(fixture, 'utf8')) + (model === claudeAlias ? '-claude' : '') }] } }) + '\n');
       }
       const done = await until(msg => msg.method === 'turn/completed' && msg.params.threadId === thread.id);
       assert.equal(done.params.turn.status, 'completed', JSON.stringify(done.params.turn.error));
@@ -82,6 +111,12 @@ test('bundled desktop backend discovers the relay and switches official → rela
     assert.equal(turns[1].body.model, 'vendor-text');
     assert.match(JSON.stringify(turns[3].body.input), /ack-2/);
     assert.match(JSON.stringify(turns[3].body.input), /read-only-tool-output/);
+    assert.equal(claudeCalls.length, 4);
+    const image = claudeCalls[2].messages.flatMap(message => message.content).find(part => part.type === 'image');
+    assert.equal(image?.source.type, 'base64');
+    assert.match(image.source.media_type, /^image\/(png|jpeg)$/);
+    assert.match(JSON.stringify(claudeCalls[3].messages.at(-1)), /read-only-tool-output-claude/);
+    assert.match(JSON.stringify(claudeCalls[3].messages.at(-1)), /toolu_fixture/);
   } finally {
     clearTimeout(timer);
     if (child && child.exitCode === null && child.signalCode === null) { const closed = once(child, 'close'); child.kill('SIGKILL'); await closed; }

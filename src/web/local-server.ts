@@ -3,8 +3,9 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { startDesktopTransport } from "../server/codex-desktop.js";
-import { disableDesktopGateway, getDesktopGatewayStatus, registerDesktopGateway, setDesktopGatewayProvider } from "../core/integrations/codex-desktop.js";
+import { createDesktopGatewayService } from "../server/codex-desktop-service.js";
+import { setDesktopGatewayProvider } from "../core/integrations/codex-desktop.js";
+import { listDesktopClaudeModels, scanDesktopClaudeModels, verifyDesktopClaudeModel } from "../core/integrations/codex-desktop-claude-verification.js";
 import { applyCodexWebAction, type CodexWebAction } from "../core/web/codex-settings.js";
 import { getWebDashboard } from "../core/web/dashboard-service.js";
 import { getProviderStatus } from "../core/status/status-service.js";
@@ -32,7 +33,7 @@ const MIME_TYPES: Record<string, string> = {
 
 export type LocalWebServer = { url: string; close(): Promise<void> };
 
-export async function startLocalWebServer(options: { port?: number; assetRoot?: string } = {}): Promise<LocalWebServer> {
+export async function startLocalWebServer(options: { port?: number; assetRoot?: string; desktopService?: ReturnType<typeof createDesktopGatewayService> } = {}): Promise<LocalWebServer> {
   const root = path.resolve(options.assetRoot ?? ASSET_ROOT);
   try {
     await fs.readFile(path.join(root, "console.html"));
@@ -40,11 +41,7 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
     throw new Error("Local Web assets are missing or unreadable. For a source checkout, run `npm ci --prefix web` and `npm run build` in the repository root, then run `ai web` again. For an npm installation, reinstall @offerpilot/axiomruntime.", { cause: error });
   }
   const token = crypto.randomBytes(32).toString("hex");
-  let desktop: ReturnType<typeof startDesktopTransport> | undefined;
-  const ensureDesktop = () => desktop ??= startDesktopTransport().then(transport => {
-    if (!transport.owned) desktop = undefined;
-    return transport;
-  }, error => { desktop = undefined; throw error; });
+  const desktop = options.desktopService ?? createDesktopGatewayService();
   let port = 0;
   const server = http.createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -55,7 +52,8 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
       sendJson(response, 403, { error: "Invalid host." });
       return;
     }
-    const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const { pathname } = url;
     try {
       if (pathname.startsWith("/api/")) {
         if (request.headers.authorization !== `Bearer ${token}`) {
@@ -67,15 +65,15 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
           return;
         }
         if (request.method === "GET" && pathname === "/api/codex/desktop/gateway") {
-          sendJson(response, 200, await getDesktopGatewayStatus());
+          sendJson(response, 200, await desktop.status());
           return;
         }
         if (request.method === "POST" && pathname === "/api/codex/desktop/gateway") {
           const body = await readBody(request);
           if (!isRecord(body) || typeof body.enabled !== "boolean") throw new WebInputError("Invalid desktop gateway setting.");
-          if (body.enabled) await registerDesktopGateway((await ensureDesktop()).secret);
-          else await disableDesktopGateway();
-          sendJson(response, 200, { effect: body.enabled ? "已启用统一网关。请完全退出并重开 Codex，再新建聊天。" : "已关闭统一网关。请完全退出并重开 Codex，再新建原生聊天。" });
+          if (body.enabled) await desktop.start();
+          else await desktop.off();
+          sendJson(response, 200, { effect: body.enabled ? "统一网关已在后台运行，可以关闭 Web 和终端。首次切换请完全退出并重开 Codex，再新建聊天。" : "已关闭统一网关并停止后台服务。请完全退出并重开 Codex，再新建原生聊天。" });
           return;
         }
         if (request.method === "POST" && pathname === "/api/codex/desktop") {
@@ -83,6 +81,31 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
           if (!isRecord(body) || typeof body.name !== "string" || typeof body.enabled !== "boolean") throw new WebInputError("Invalid desktop integration.");
           await setDesktopGatewayProvider(body.name, body.enabled);
           sendJson(response, 200, { effect: body.enabled ? "已加入统一网关模型名单，不改变 Codex 路由。菜单未更新时请重开 Codex。" : "已移出统一网关模型名单并拒绝该 Provider 的新请求。" });
+          return;
+        }
+        if (request.method === "POST" && pathname === "/api/codex/desktop/verify-claude") {
+          const body = await readBody(request);
+          if (!isRecord(body) || typeof body.name !== "string" || typeof body.model !== "string") throw new WebInputError("Invalid Claude verification.");
+          const model = await verifyDesktopClaudeModel(body.name, body.model);
+          sendJson(response, 200, { effect: `${body.name} · ${model} 已验证。Provider 启用时会列入网关目录。` });
+          return;
+        }
+        if (request.method === "GET" && pathname === "/api/codex/desktop/claude-models") {
+          const name = url.searchParams.get("name");
+          if (!name) throw new WebInputError("Provider name is required.");
+          sendJson(response, 200, await listDesktopClaudeModels(name));
+          return;
+        }
+        if (request.method === "POST" && pathname === "/api/codex/desktop/discover-claude") {
+          const body = await readBody(request);
+          if (!isRecord(body) || typeof body.name !== "string") throw new WebInputError("Provider name is required.");
+          sendJson(response, 200, await listDesktopClaudeModels(body.name, true));
+          return;
+        }
+        if (request.method === "POST" && pathname === "/api/codex/desktop/scan-claude") {
+          const body = await readBody(request);
+          if (!isRecord(body) || typeof body.name !== "string" || !Array.isArray(body.models) || !body.models.every(model => typeof model === "string")) throw new WebInputError("Provider name and model list are required.");
+          sendJson(response, 200, { results: await scanDesktopClaudeModels(body.name, body.models) });
           return;
         }
         await handleApi(request, response, pathname);
@@ -105,15 +128,9 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Failed to start local Web server.");
   port = address.port;
-  try {
-    if ((await getDesktopGatewayStatus()).enabled) await ensureDesktop();
-  } catch { console.warn("Codex 桌面网关未启动。请检查本机 TLS 证书、凭据存储和端口 48567。"); }
   return {
     url: `http://127.0.0.1:${port}/#access=${token}`,
-    close: async () => {
-      (await desktop)?.close();
-      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-    }
+    close: () => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
   };
 }
 

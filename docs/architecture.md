@@ -262,7 +262,13 @@ Streaming 响应在首个文字、推理或工具参数增量前由代理暂存�
 
 ### Provider 配置探测 🟢
 
-桌面端是独立本机入口：`Provider.codexDesktop` 默认关闭，仅控制名单；`desktopRoutes` 是模型目录与推理的共同授权源。Web 与 CLI 调用相同的配置控制接口，以 Codex 顶层 `model_provider` 为总开关的事实来源，并通过本机证书及私有网关密钥验证、复用 loopback TLS transport。该传输不暴露管理 API，不调用公开服务凭证、不参与自动降级。官方地址固定，第三方从空 header 集构造请求，两条路线均拒绝重定向。切换总开关原子修改 Codex 配置，恢复锚点是同锁下的原配置副本，不修改登录凭据或 Provider 名单。流与用量复用 Runtime transport / UsageObserver，不引入第二本账。
+桌面端是独立本机入口：`Provider.codexDesktop` 默认关闭，仅控制名单；`desktopRoutes` 是模型目录与推理的共同授权源。Web 与 CLI 调用相同的配置控制接口，以 Codex 顶层 `model_provider` 为总开关的事实来源，并通过本机证书及私有网关密钥验证、复用 loopback TLS transport。该传输不暴露管理 API，不调用公开服务凭证、不参与自动降级。官方地址固定，第三方从空 header 集构造请求，两条路线均拒绝重定向。第三方 Responses 转发将已知无 `call_id` 的 Pages 快照编码为文本参考上下文，不伪造工具调用关联，也不修改官方请求。切换总开关原子修改 Codex 配置，恢复锚点是同锁下的原配置副本，不修改登录凭据或 Provider 名单。流与用量复用 Runtime transport / UsageObserver，不引入第二本账。
+
+`createDesktopGatewayService` 统一管理 CLI/Web 的 macOS 用户级 LaunchAgent。描述文件只含绝对路径，服务标识由 Runtime 配置根与 Codex Home 派生。启动时先核对 TLS、专用健康认证及 launchd PID，再注册路由；失败会清理本次创建的服务，不接管未知或旧版监听者。停止时先恢复原生配置，再删除登录自启定义并卸载；Web 启停不管理监听器。独立 worker 只运行既有 transport，状态分别报告保存的配置和后台监听健康状况。
+
+桌面专用 Claude 路由由 `verifyDesktopClaudeModel` 验证指定模型的 Messages 流和函数调用往返；仅成功后写入 `codex-desktop/claude-models.json`，记录 Provider、端点、鉴权方案及模型组合的摘要，不写凭据或聊天。`desktopRoutes` 对该组合使用 Anthropic Messages，保留工具调用 ID 并转换流事件与用量，仍由原 UsageObserver 记账；不接管官方和原生 Responses 路由。用户消息和函数结果中的内嵌 `input_image` 经过大小和格式校验后转换成 Anthropic `image`，网关不访问文件路径、外链或文件 ID；视觉能力取决于上游。非标准工具定义不下发，服务端历史引用或远程压缩不受支持。
+
+CLI 和 Web 通过 `listDesktopClaudeModels` 复用 Provider 目录及验证记录；仅目录刷新时允许回退到缓存，不发送推理请求。`scanDesktopClaudeModels` 只接收已确认的候选 ID，重新对当前目录校验后串行验证，跳过已通过的组合，连接、超时或暂时性上游错误记为待确认；验证失败不写入成功记录。目录读取和推理入口不触发验证；控制面扫描不修改 Codex 登录、路由或 Provider 名单。
 
 `core/providers` 拥有 Provider 配置探测与持久化事务。CLI、Telegram 和后续 Surface 只能调用同一个 core API，不得各自拼接 `/v1`、猜测认证 header 或在探测失败后写入半成品配置。
 
