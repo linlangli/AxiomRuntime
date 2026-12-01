@@ -536,7 +536,7 @@ function buildCodexChatGptEnv(codexHome: string, originator?: string): NodeJS.Pr
   return env;
 }
 
-export async function prepareCodexChatGptExec(originator: string, proxyUrl: string | null, reasoningEffort?: string) {
+export async function prepareCodexChatGptExec(originator: string, proxyUrl: string | null, reasoningEffort?: string, model?: string) {
   const command = requireCodexCommand();
   const codexHome = resolveCodexHome();
   try {
@@ -544,11 +544,25 @@ export async function prepareCodexChatGptExec(originator: string, proxyUrl: stri
   } catch {
     throw new Error("未检测到 ChatGPT 登录。请使用运行 Bot 的系统用户和同一个 CODEX_HOME 执行 ai use codex chatgpt 登录。");
   }
+  const configArgs = [...CHATGPT_CLI_ARGS];
+  if (reasoningEffort) configArgs.push("-c", `model_reasoning_effort=${tomlString(reasoningEffort)}`);
+  try {
+    const settings = parse(await fs.readFile(path.join(codexHome, "config.toml"), "utf8").catch(() => ""));
+    const selected = model ?? settings.model;
+    if (typeof selected === "string" && !settings.model_catalog_json) {
+      const catalogPath = path.join(codexHome, "models_cache.json");
+      const catalog: unknown = JSON.parse(await fs.readFile(catalogPath, "utf8"));
+      if (isRecord(catalog) && Array.isArray(catalog.models)
+        && catalog.models.some(entry => isRecord(entry) && entry.slug === selected && Array.isArray(entry.supported_reasoning_levels))) {
+        configArgs.push("-c", `model_catalog_json=${tomlString(catalogPath)}`);
+      }
+    }
+  } catch {
+    // A missing or unreadable local catalog leaves discovery to the CLI.
+  }
   return {
     command,
-    configArgs: reasoningEffort
-      ? [...CHATGPT_CLI_ARGS, "-c", `model_reasoning_effort=${JSON.stringify(reasoningEffort)}`]
-      : CHATGPT_CLI_ARGS,
+    configArgs,
     env: applyProxyToEnv(buildCodexChatGptEnv(codexHome, originator), proxyUrl)
   };
 }

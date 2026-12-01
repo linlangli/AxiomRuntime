@@ -43,7 +43,6 @@ export type SetupDeps = {
   codexEngine?: Engine;
   engines?: Partial<TelegramEngineMap>;
   memoryService?: MemoryService;
-  initializeWorkdir?: (ctx: Context, engine: TelegramEngineName, options: { edit?: boolean }) => Promise<void>;
   updateConfig?: (patch: Partial<TelegramConfig>) => Promise<TelegramConfig>;
 };
 
@@ -155,12 +154,7 @@ async function continueWorkdirSetup(ctx: Context, deps: SetupDeps, options: { ed
     await showWorkdirStart(ctx, deps, options);
     return;
   }
-  await setWorkdir(ctx, deps, cwd, {
-    ...options,
-    afterSet: async ({ engine }) => {
-      await deps.initializeWorkdir?.(ctx, engine, options);
-    }
-  });
+  await setWorkdir(ctx, deps, cwd, options);
 }
 
 export async function showWorkdirStart(ctx: Context, deps: SetupDeps, options: { edit?: boolean; scope?: "setup" | "ready"; prompt?: string } = {}): Promise<void> {

@@ -28,7 +28,8 @@ export class CodexEngine implements Engine {
           native: await prepareCodexChatGptExec(
             CODEX_CHATGPT_TELEGRAM_ORIGINATOR,
             params.codexChatGpt.proxyUrl ?? (await loadRuntimeConfig()).proxyUrl ?? null,
-            params.codexChatGpt.reasoningEffort
+            params.codexChatGpt.reasoningEffort,
+            params.modelName
           ),
           runtime: null
         }
@@ -133,7 +134,7 @@ export class CodexEngine implements Engine {
       return {
         ...parsed,
         ...(generatedImages ? { generatedImages } : {}),
-        ...(generatedImages?.images.length && parsed.response === stripAnsi(result.stdout).trim()
+        ...(generatedImages?.images.length && !parsed.response
           ? { response: "Codex 已生成图片。" } : {}),
         sessionId,
         cost: runtime ? sumKnownProxyCosts(runtime.usageProxy.getRecords()) : undefined,
@@ -264,7 +265,7 @@ export function parseCodexOutput(raw: string, duration: number): ExecutionResult
     }
   }
 
-  if (!response.trim()) {
+  if (!response.trim() && !events.length) {
     response = stripAnsi(raw).trim();
   }
 
@@ -425,7 +426,7 @@ function handleCodexProgressEvent(event: unknown, onProgress?: (update: Progress
     return;
   }
   const responseText = readCodexMessage(event);
-  if (responseText || String(event.type ?? "").includes("message")) {
+  if (responseText) {
     void onProgress({ phase: "writing", responseText: responseText ?? undefined });
   }
 }
@@ -490,12 +491,13 @@ function isUuidLike(value: string): boolean {
 }
 
 function readCodexMessage(event: Record<string, unknown>): string | null {
-  for (const key of ["last_message", "message", "summary", "output", "text", "content"]) {
-    const value = event[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  if (isRecord(event.item)) {
-    return readCodexMessage(event.item);
+  const item = isRecord(event.item) ? event.item : event;
+  if (item.type === "agent_message" && typeof item.text === "string") return item.text.trim();
+  if (event.type === "result") {
+    for (const key of ["last_message", "message", "summary", "output", "text", "content"]) {
+      const value = event[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
   }
   return null;
 }

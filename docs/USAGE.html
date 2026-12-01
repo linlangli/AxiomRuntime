@@ -959,7 +959,7 @@ ai telegram status --all</pre>
                   <li>为保持兼容，存在命名 Bot 时，无目标 <code>start</code>、<code>stop</code>、<code>status</code> 仍作用于全部命名 Bot。</li>
                   <li>默认只有 <code>allowedUserIds</code> 中的 Telegram 用户可以访问 Bot；如需开放给所有用户，显式设置 <code>allowAllUsers: true</code>。</li>
                   <li>Runtime Provider 模式复用 Runtime Provider；未指定时按优先级自动选择。</li>
-                  <li><code>/start</code> 或 <code>/reset</code> 会自动采用 Bot 已配置的可用默认项目目录。目录未配置或不可用时才会显示目录选择菜单。Provider 模式先选择 Provider 和模型，ChatGPT 模式的 Codex 直接进入工作目录步骤。</li>
+                  <li><code>/start</code> 或 <code>/reset</code> 会直接采用 Bot 已配置的可用默认项目目录并进入画像设置，跳过自动 <code>/init</code>。目录未配置或不可用时才会显示目录选择菜单。Provider 模式先选择 Provider 和模型，ChatGPT 模式的 Codex 直接进入工作目录步骤。</li>
                   <li><code>/provider</code> 以按钮列出全部 AI Provider，可编辑名称、Base URL、API Key、默认模型、模式和优先级，二次确认后删除，或从列表底部添加。操作复用 <code>ai provider</code> 的核心 CRUD 和检查逻辑。</li>
                   <li>Provider API Key 在详情中只显示“已配置”，不会写入 Bot 应用日志；输入后 Bot 会尽力立即删除该 Telegram 消息。未完成表单在 Bot 重启后需要重新开始。</li>
                   <li>Provider 模式通过本地代理采集用量；<code>/usage</code> 有 provider cost 时直接展示，缺少成本时按 <code>model-pricing.json</code> 估算。</li>
@@ -978,7 +978,7 @@ ai telegram stop --bot ops
 ai telegram start --bot ops</pre>
                 <p>在本地 Web 的「消息接入」选择 ChatGPT 账号后，可单独设置 ChatGPT 模型。切回 Runtime Provider 可继续编辑原有 Provider 和模型。已有对话可发 <code>/codex</code>，<code>codexModel</code> 可覆盖 Codex 默认模型。出站代理依次取 Bot 代理、Runtime 默认代理、进程的代理环境变量。使用 Clash 时由 Clash 规则选节点组。用量流水来源为 <code>codex_telegram_chatgpt</code>。</p>
                 <p>用 ChatGPT 登录的 Codex 改图时，发一张参考图，在图片说明中写明修改要求，或等 Bot 收齐参考图后单独发送要求。相册请在发完后单独发送要求。生成的图片会自动发回当前聊天，超出照片规格时以文件发送。</p>
-                <p>在 Telegram 发送 <code>/model</code> 或点 <code>/config</code> 中的当前模型，可选择本机 Codex 缓存的模型和它支持的推理档位。新设置从该 Bot 的下一条请求生效。选择“跟随 Codex 默认模型”可清除模型和档位覆盖。</p>
+                <p>在 Telegram 发送 <code>/model</code> 或点 <code>/config</code> 中的当前模型，可选择本机 Codex 缓存的模型和它支持的推理档位。未指定独立模型目录时，Bot 会将包含所选模型元数据的本机缓存传给 CLI。新设置从该 Bot 的下一条请求生效。选择“跟随 Codex 默认模型”可清除模型和档位覆盖。</p>
               </div>
             </details>
             <details>

@@ -286,6 +286,8 @@ CLI 和 Web 通过 `listDesktopClaudeModels` 复用 Provider 目录及验证记�
 
 ### Telegram 执行流程
 
+Telegram 初始化直接采用有效的 `defaultCwd` 并进入画像设置，跳过自动 `/init`，适用于与 Codex App 共用的项目。
+
 ```mermaid
 flowchart TD
   Update["Telegram Update"] --> MW["grammY middleware 鉴权"]
@@ -597,7 +599,7 @@ Telegram 的 Codex `codexAuth: "chatgpt"` 复用 core 的原生 ChatGPT 启动�
 
 ChatGPT 模式下，有参考图的请求继续通过同一条 `codex exec` 或 `codex exec resume` 执行。core 根据 CLI 返回的线程 ID 和带唯一标识的原始输入在 rollout 中定位当前回合，只提取 `image_gen.generation` 的完成结果。Telegram 将图片上传至原聊天，上传错误与模型执行结果分别记录。
 
-ChatGPT 模式的 Telegram 模型和推理档位由 core 读取同一 `CODEX_HOME` 的 `models_cache.json`。选择写入 Bot 配置的 `codexModel` 与 `codexReasoningEffort`，现有 Codex 线程可继续使用，后续执行传入对应模型参数与 `model_reasoning_effort`。通过其他入口切换 Bot 模型时清除旧档位覆盖。
+ChatGPT 模式的 Telegram 模型和推理档位由 core 读取同一 `CODEX_HOME` 的 `models_cache.json`。选择写入 Bot 配置的 `codexModel` 与 `codexReasoningEffort`，现有 Codex 线程可继续使用，后续执行传入对应模型参数与 `model_reasoning_effort`。未指定独立模型目录时，Bot 会将包含所选模型元数据的本机缓存传给 CLI。通过其他入口切换 Bot 模型时清除旧档位覆盖。
 
 ### 执行权限与安装权限分离 🟢
 

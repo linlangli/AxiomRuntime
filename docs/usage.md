@@ -499,7 +499,7 @@ ai telegram start --bot ops
 
 Codex 出站代理按 Bot 的 `proxyUrl`、Runtime 默认代理、Bot 的代理环境变量依次选择。使用 Clash 时，把代理地址指向它的 HTTP 或 mixed 端口。Codex 请求由 Clash 的规则决定是否进入 AI 节点组，Telegram API 请求会独立匹配自己的规则。
 
-在 Telegram 发送 `/model`，或在 `/config` 中点击当前模型，可从本机 Codex 缓存的模型列表切换。点选模型后，可在该模型支持的档位中选择推理强度，也可跟随 Codex 设置。模型和档位写入该 Bot 的 `codexModel` 和 `codexReasoningEffort`，下一条请求可继续当前对话并使用新设置。选择「跟随 Codex 默认模型」会清除两项覆盖。列表为空时，可打开已登录的 Codex 刷新后再试。
+在 Telegram 发送 `/model`，或在 `/config` 中点击当前模型，可从本机 Codex 缓存的模型列表切换。点选模型后，可在该模型支持的档位中选择推理强度，也可跟随 Codex 设置。模型和档位写入该 Bot 的 `codexModel` 和 `codexReasoningEffort`，下一条请求可继续当前对话并使用新设置。选择「跟随 Codex 默认模型」会清除两项覆盖。未指定独立模型目录时，Bot 会将包含所选模型元数据的本机缓存传给 CLI。列表为空时，可打开已登录的 Codex 刷新后再试。
 
 `ai web` 的「运行记录 → 调用记录」显示 Bot 请求及已观测的回合用量。「用量统计 → 日志流水」可搜索 `codex_telegram_chatgpt`，采集依赖 Bot 与 Web 使用同一 Codex 目录。同一个系统用户与 `CODEX_HOME` 下启用 ChatGPT 模式的 Bot 共享该账号，建议保持 `allowedUserIds` 白名单。
 
@@ -507,7 +507,7 @@ Codex 出站代理按 Bot 的 `proxyUrl`、Runtime 默认代理、Bot 的代理�
 
 首次发 `/start`（或 `/reset`）进入初始化。Runtime Provider 模式先选服务商和模型，ChatGPT 模式的 Codex 直接进入工作目录步骤。
 
-Bot 已配置可用的默认项目目录时会自动使用它。未配置或目录不可用时，才会显示历史目录和「自定义」。之后可随时用 `/cwd` 切换目录。
+Bot 已配置可用的默认项目目录时会直接使用该目录并进入画像设置，跳过自动 `/init`。未配置或目录不可用时，才会显示历史目录和「自定义」。之后可随时用 `/cwd` 切换目录。
 
 没定工作目录或没选 CLI 就发消息，Bot 会提示你先完成这一步。
 

@@ -16,7 +16,6 @@ export type TelegramHandlerDeps = {
   config: TelegramConfig;
   engines: TelegramEngineMap;
   memoryService?: MemoryService;
-  initializeWorkdir?: SetupDeps["initializeWorkdir"];
   updateConfig?: SetupDeps["updateConfig"];
 };
 

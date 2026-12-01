@@ -76,7 +76,7 @@ import {
   handleRememberInput,
   handleRememberScopeCallback
 } from "../dist/telegram/handlers/memory.js";
-import { executePrompt, registerMessageHandler, runCliInit, startTypingStatus } from "../dist/telegram/handlers/message.js";
+import { executePrompt, registerMessageHandler, startTypingStatus } from "../dist/telegram/handlers/message.js";
 import {
   handleProviderAdminCallback,
   handleProviderAdminInput,
@@ -1560,7 +1560,7 @@ test("typing status sends Telegram chat action immediately", () => {
   assert.deepEqual(calls, [[123, "typing"]]);
 });
 
-test("Telegram start uses the configured directory without history and runs init automatically", async () => {
+test("Telegram start uses the configured directory without history or automatic init", async () => {
   await withTempHome(async (tempDir) => {
     const projectDir = path.join(tempDir, "project");
     await fs.mkdir(projectDir, { recursive: true });
@@ -1596,8 +1596,7 @@ test("Telegram start uses the configured directory without history and runs init
       claudeEngine: { ...fakeEngine, name: "claude" },
       codexEngine: fakeEngine,
       approvalManager: { request: async () => true },
-      config,
-      initializeWorkdir: (ctx, engine, options) => runCliInit(ctx, deps, engine, options)
+      config
     };
 
     const replies = [];
@@ -1627,16 +1626,11 @@ test("Telegram start uses the configured directory without history and runs init
     assert.ok(replies.every((text) => !/选择一个已存在|还没有记录过工作路径/.test(text)));
     assert.equal(keyboard[0][0].callback_data, "setup:agent:skip");
 
-    assert.equal(engineCalls.length, 1);
-    assert.equal(engineCalls[0].prompt, "/init");
-    assert.equal(engineCalls[0].cwd, projectDir);
-    assert.deepEqual(engineCalls[0].codexChatGpt, { proxyUrl: undefined });
-    assert.equal(engineCalls[0].permissionMode, "bypassPermissions");
-    assert.equal(engineCalls[0].timeoutMs, 180000);
+    assert.deepEqual(engineCalls, []);
     assert.equal(manager.getOrCreate(123).setupStep, "agent_profile");
     assert.equal(replies.some((text) => String(text).includes("介绍一下我和你")), true);
     assert.equal(replies.some((text) => String(text).includes("initialized")), false);
-    assert.deepEqual(typing[0], [123, "typing"]);
+    assert.deepEqual(typing, []);
 
     const next = await completeAgentProfile(ctx, deps, "我是 Lin，喜欢直接给结论。", { edit: true });
     assert.equal(next?.setupStep, "ready");
@@ -1652,7 +1646,7 @@ test("Telegram start uses the configured directory without history and runs init
       assert.equal(keyboard[0][0].callback_data, "setup:workdir:pick:0");
       assert.equal(keyboard[0][0].text, projectDir);
     }
-    assert.equal(engineCalls.length, 1);
+    assert.deepEqual(engineCalls, []);
     store.close();
   });
 });
@@ -3038,6 +3032,11 @@ test("engine output parsers extract final text and metadata", () => {
   assert.equal(codex.sessionId, "cid");
   assert.deepEqual(codex.filesChanged, ["b.ts"]);
   assert.equal(codex.toolCalls.length, 1);
+
+  const warning = JSON.stringify({ type: "item.completed", item: { type: "error", message: "Model metadata missing" } });
+  assert.equal(parseCodexOutput(warning, 100).response, "");
+  const answer = JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "hello" } });
+  assert.equal(parseCodexOutput(answer + "\n" + warning, 100).response, "hello");
 
   const nestedCodex = parseCodexOutput(JSON.stringify({
     type: "session_configured",
