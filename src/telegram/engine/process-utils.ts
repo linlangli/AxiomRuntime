@@ -9,6 +9,7 @@ export type SpawnCaptureOptions = {
   env: NodeJS.ProcessEnv;
   signal?: AbortSignal;
   timeoutMs?: number;
+  idleTimeout?: boolean;
   killGraceMs?: number;
   onStdout?: (chunk: string) => void | Promise<void>;
   onStderr?: (chunk: string) => void | Promise<void>;
@@ -37,21 +38,28 @@ export async function spawnCapture(options: SpawnCaptureOptions, onProcess?: (ch
   let timedOut = false;
   let aborted = false;
   let killTimer: NodeJS.Timeout | undefined;
+  let timeout: NodeJS.Timeout | undefined;
+  function recordOutput(): void {
+    if (options.idleTimeout && !timedOut && !aborted) timeout?.refresh();
+  }
   const stdoutDecoder = new StringDecoder("utf8");
   const stderrDecoder = new StringDecoder("utf8");
 
   child.stdout?.on("data", (chunk: Buffer) => {
+    recordOutput();
     const text = stdoutDecoder.write(chunk);
     stdout += text;
     void options.onStdout?.(text);
   });
   child.stderr?.on("data", (chunk: Buffer) => {
+    recordOutput();
     const text = stderrDecoder.write(chunk);
     stderr += text;
     void options.onStderr?.(text);
   });
 
   const requestTermination = (reason: "timeout" | "abort"): void => {
+    if (timedOut || aborted) return;
     if (reason === "timeout") timedOut = true;
     if (reason === "abort") aborted = true;
     terminateProcessTree(child, "SIGTERM");
@@ -66,7 +74,6 @@ export async function spawnCapture(options: SpawnCaptureOptions, onProcess?: (ch
     options.signal?.addEventListener("abort", abortHandler, { once: true });
   }
 
-  let timeout: NodeJS.Timeout | undefined;
   if (options.timeoutMs && options.timeoutMs > 0) {
     timeout = setTimeout(() => requestTermination("timeout"), options.timeoutMs);
     timeout.unref?.();

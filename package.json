@@ -1,6 +1,6 @@
 {
   "name": "@offerpilot/axiomruntime",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "CLI-first foundation for an enterprise AI Runtime with provider routing and governed execution.",
   "homepage": "https://github.com/linlangli/AxiomRuntime",
   "repository": {
@@ -36,6 +36,7 @@
   "files": [
     "dist",
     "docs/USAGE.html",
+    "scripts/setup-codex-desktop-tls.command",
     "README.md",
     "package.json"
   ],
@@ -60,6 +61,7 @@
     "https-proxy-agent": "^9.1.0",
     "image-size": "2.0.4",
     "proper-lockfile": "^4.1.2",
+    "smol-toml": "^1.9.1",
     "ssh2": "^1.17.0",
     "undici": "8.12.3"
   }

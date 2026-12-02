@@ -3,6 +3,9 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createDesktopGatewayService } from "../server/codex-desktop-service.js";
+import { setDesktopGatewayProvider } from "../core/integrations/codex-desktop.js";
+import { listDesktopClaudeModels, scanDesktopClaudeModels, verifyDesktopClaudeModel } from "../core/integrations/codex-desktop-claude-verification.js";
 import { applyCodexWebAction, type CodexWebAction } from "../core/web/codex-settings.js";
 import { getWebDashboard } from "../core/web/dashboard-service.js";
 import { getProviderStatus } from "../core/status/status-service.js";
@@ -30,7 +33,7 @@ const MIME_TYPES: Record<string, string> = {
 
 export type LocalWebServer = { url: string; close(): Promise<void> };
 
-export async function startLocalWebServer(options: { port?: number; assetRoot?: string } = {}): Promise<LocalWebServer> {
+export async function startLocalWebServer(options: { port?: number; assetRoot?: string; desktopService?: ReturnType<typeof createDesktopGatewayService> } = {}): Promise<LocalWebServer> {
   const root = path.resolve(options.assetRoot ?? ASSET_ROOT);
   try {
     await fs.readFile(path.join(root, "console.html"));
@@ -38,6 +41,7 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
     throw new Error("Local Web assets are missing or unreadable. For a source checkout, run `npm ci --prefix web` and `npm run build` in the repository root, then run `ai web` again. For an npm installation, reinstall @offerpilot/axiomruntime.", { cause: error });
   }
   const token = crypto.randomBytes(32).toString("hex");
+  const desktop = options.desktopService ?? createDesktopGatewayService();
   let port = 0;
   const server = http.createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -48,7 +52,8 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
       sendJson(response, 403, { error: "Invalid host." });
       return;
     }
-    const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const { pathname } = url;
     try {
       if (pathname.startsWith("/api/")) {
         if (request.headers.authorization !== `Bearer ${token}`) {
@@ -57,6 +62,50 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
         }
         if (request.method !== "GET" && request.headers.origin !== `http://127.0.0.1:${port}`) {
           sendJson(response, 403, { error: "Invalid origin." });
+          return;
+        }
+        if (request.method === "GET" && pathname === "/api/codex/desktop/gateway") {
+          sendJson(response, 200, await desktop.status());
+          return;
+        }
+        if (request.method === "POST" && pathname === "/api/codex/desktop/gateway") {
+          const body = await readBody(request);
+          if (!isRecord(body) || typeof body.enabled !== "boolean") throw new WebInputError("Invalid desktop gateway setting.");
+          if (body.enabled) await desktop.start();
+          else await desktop.off();
+          sendJson(response, 200, { effect: body.enabled ? "统一网关已在后台运行，可以关闭 Web 和终端。首次切换请完全退出并重开 Codex，再新建聊天。" : "已关闭统一网关并停止后台服务。请完全退出并重开 Codex，再新建原生聊天。" });
+          return;
+        }
+        if (request.method === "POST" && pathname === "/api/codex/desktop") {
+          const body = await readBody(request);
+          if (!isRecord(body) || typeof body.name !== "string" || typeof body.enabled !== "boolean") throw new WebInputError("Invalid desktop integration.");
+          await setDesktopGatewayProvider(body.name, body.enabled);
+          sendJson(response, 200, { effect: body.enabled ? "已加入统一网关模型名单，不改变 Codex 路由。菜单未更新时请重开 Codex。" : "已移出统一网关模型名单并拒绝该 Provider 的新请求。" });
+          return;
+        }
+        if (request.method === "POST" && pathname === "/api/codex/desktop/verify-claude") {
+          const body = await readBody(request);
+          if (!isRecord(body) || typeof body.name !== "string" || typeof body.model !== "string") throw new WebInputError("Invalid Claude verification.");
+          const model = await verifyDesktopClaudeModel(body.name, body.model);
+          sendJson(response, 200, { effect: `${body.name} · ${model} 已验证。Provider 启用时会列入网关目录。` });
+          return;
+        }
+        if (request.method === "GET" && pathname === "/api/codex/desktop/claude-models") {
+          const name = url.searchParams.get("name");
+          if (!name) throw new WebInputError("Provider name is required.");
+          sendJson(response, 200, await listDesktopClaudeModels(name));
+          return;
+        }
+        if (request.method === "POST" && pathname === "/api/codex/desktop/discover-claude") {
+          const body = await readBody(request);
+          if (!isRecord(body) || typeof body.name !== "string") throw new WebInputError("Provider name is required.");
+          sendJson(response, 200, await listDesktopClaudeModels(body.name, true));
+          return;
+        }
+        if (request.method === "POST" && pathname === "/api/codex/desktop/scan-claude") {
+          const body = await readBody(request);
+          if (!isRecord(body) || typeof body.name !== "string" || !Array.isArray(body.models) || !body.models.every(model => typeof model === "string")) throw new WebInputError("Provider name and model list are required.");
+          sendJson(response, 200, { results: await scanDesktopClaudeModels(body.name, body.models) });
           return;
         }
         await handleApi(request, response, pathname);
@@ -219,14 +268,25 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
     const body = await readBody(request);
     if (!isRecord(body) || typeof body.mode !== "string") throw new WebInputError("Invalid Codex action.");
     let action: CodexWebAction;
+    if (body.configOptions !== undefined && !isRecord(body.configOptions)) throw new WebInputError("Invalid Codex options.");
+    const configOptions = isRecord(body.configOptions) ? body.configOptions : undefined;
     if (body.mode === "provider" && typeof body.providerName === "string") {
-      action = { mode: "provider", providerName: body.providerName, ...(typeof body.model === "string" ? { model: body.model } : {}) };
+      action = { mode: "provider", providerName: body.providerName, configOptions, ...(typeof body.model === "string" ? { model: body.model } : {}) };
     } else if (body.mode === "proxy" && typeof body.value === "string") {
-      action = { mode: "proxy", value: body.value };
+      action = { mode: "proxy", value: body.value, configOptions };
+    } else if (body.mode === "options" && isRecord(body.values)) {
+      action = { mode: "options", values: body.values };
     } else if (body.mode === "chatgpt") {
-      action = { mode: "chatgpt" };
+      action = { mode: "chatgpt", configOptions, ...(typeof body.model === "string" ? { model: body.model } : {}) };
     } else throw new WebInputError("Invalid Codex action.");
     sendJson(response, 200, await applyCodexWebAction(action));
+    return;
+  }
+  if (request.method === "POST" && pathname === "/api/providers/models") {
+    const body = await readBody(request);
+    if (!isRecord(body) || typeof body.name !== "string") throw new WebInputError("Provider name is required.");
+    const status = await getProviderStatus(body.name, { discover: true });
+    sendJson(response, 200, { name: status.name, models: status.models, health: status.health, lastError: status.lastError });
     return;
   }
   if (request.method === "POST" && pathname === "/api/providers/refresh") {

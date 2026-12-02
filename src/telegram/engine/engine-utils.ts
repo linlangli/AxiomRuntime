@@ -106,7 +106,13 @@ export function summarizeRuntime(provider: Provider, model: string, tool: CliToo
   };
 }
 
-export function formatEngineTimeout(engineLabel: string, timeoutMs: number | undefined, providerName?: string, model?: string): string {
+export function formatEngineTimeout(engineLabel: string, timeoutMs: number | undefined, providerName?: string, model?: string, idleTimeout = false): string {
+  if (idleTimeout && timeoutMs) {
+    return [
+      `${engineLabel} 连续 ${formatDuration(timeoutMs)} 没有输出或工具进度，任务已停止。`,
+      [providerName, model].filter(Boolean).join(" / ")
+    ].filter(Boolean).join("\n");
+  }
   return [
     `${engineLabel} 请求超时，已自动停止。`,
     timeoutMs ? `超时时间：${formatDuration(timeoutMs)}` : "",

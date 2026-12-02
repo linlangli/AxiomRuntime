@@ -81,6 +81,7 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 | 图片生成 | `ai image 51talk-image "提示词"` | 使用指定 Provider 的默认图片模型生成并安全保存 |
 | 远程执行 | Telegram Bot | 手机上跑，带进度和审批 |
 | Codex 桌面端配置 | `ai set codex` | 原子写 + 失败回滚 + 重启时清理旧凭证环境 |
+| Codex 网关 Claude 模型验证 | `ai codex-gateway` 菜单 / `ai web` | 可选模型或扫描未验证目录，明确请求成本，不改变登录或路由 |
 | 环境诊断 | `ai doctor` | 自动修复损坏的内部状态文件 |
 | 内网 API | `npm run server` | OpenAI 兼容 + Agent Run |
 
@@ -88,9 +89,9 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 
 ## 3. 当前能力清单
 
-`0.0.7` 的发布范围仅包含本节已有实现；🟡 项仅提供所述受限功能，🔴 项不属于已交付能力。完整 R0 及后续 Release 尚未达到发布 gate。
+`0.0.8` 的发布范围限于本节已实现的能力。🟡 项提供表中说明的受限功能，🔴 项仍在计划中。
 
-本机 Web 已补齐持久 Claude 连接配置、具名 Telegram Bot 生命周期、历史分页/导出与轮询、凭证轮换/有效期/Provider 与模型范围/请求频率及总次数额度，以及通过现有 Runtime API 进行对话、向量、图片、Agent 和注册只读工具的实际调用。公网成功验收绑定配置指纹，配置变化后重新验收。SSH 准备支持指纹核对、专用密钥、公钥授权与诊断；Nginx/Certbot 部署需先预览再明确确认执行，回滚限于专属站点配置。以上不代表企业统一 Policy/预算/工具授权已实现；完整记忆模块尚未实现，Web 暂不展示记忆设置入口。Windows Task Scheduler 适配为 🟡，命令编排测试通过，实机验收仍是退出条件。
+本机 Web 已补齐持久 Claude 连接配置、具名 Telegram Bot 生命周期、历史分页/导出与轮询（日志流水支持时间、Provider 筛选及 Token 列，用量统计页限定用量记录，统计时间默认选中今天（UTC 自然日））、凭证轮换/有效期/Provider 与模型范围/请求频率及总次数额度，以及通过现有 Runtime API 进行对话、向量、图片、Agent 和注册只读工具的实际调用。公网成功验收绑定配置指纹，配置变化后重新验收。SSH 准备支持指纹核对、专用密钥、公钥授权与诊断；Nginx/Certbot 部署需先预览再明确确认执行，回滚限于专属站点配置。以上不代表企业统一 Policy/预算/工具授权已实现；完整记忆模块尚未实现，Web 暂不展示记忆设置入口。Windows Task Scheduler 适配为 🟡，命令编排测试通过，实机验收仍是退出条件。
 
 ### 3.1 Provider 管理 🟢
 
@@ -112,7 +113,8 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 | 能力 | 状态 | 说明 |
 |---|---|---|
 | 启动 Claude Code | 🟢 | 临时 `--settings`，不碰 `~/.claude/settings.json`；execution scope 删除进程继承的 `ANTHROPIC_AUTH_TOKEN`，并以空值遮蔽用户 settings 中的同名变量，避免与 Provider API Key 冲突 |
-| 启动 Codex | 🟢 | `-c model_provider=` + `env_key`，不碰全局 `auth.json`/`config.toml` |
+| 启动 Codex（Runtime Provider） | 🟢 | `-c model_provider=` + `env_key`，不碰全局 `auth.json`/`config.toml` |
+| 使用 ChatGPT 账号启动 Codex CLI | 🟢 | `ai use codex chatgpt [model]` 复用文件凭证或委托原生浏览器登录，失败恢复凭证；原生连接的 Token 和回合由本机 Codex 采集 |
 | 运行时降级 | 🟡 | `ai use` 在同一原生 CLI 会话内对**会产生补全的模型端点**做请求级切换；失败先在当前 Provider 原地重试（限流/`5xx`/连接层错误可重试，`401`/`403`/`404` 直接换），重试耗尽才轮转，已有输出则等待用户重新提交/重试确认。辅助端点（`/v1/messages/count_tokens` 等中转站常未实现的路径）的 `404` 不触发轮转，也不计入健康分。`ai failover off` 一键全局关闭跨 Provider 自动降级（候选链折叠为单候选，只尝试选定或默认 Provider，失败即报错不轮转；原地重试不受影响）。待确认状态仅由带请求体的模型 POST（不含 multipart）消费；GET、空请求和辅助端点不确认 |
 | 健康分恢复 | 🟢 | 一次真实成功探测把 `healthScore` 直接置满，不靠固定步长累加填坑，避免误判造成的低分长期滞留 |
 | 切换提示不破坏 TUI | 🟢 | 会话期间提示走协议内错误事件由原生 CLI 渲染，退出后再打印切换汇总；父进程不在 TUI 重绘期间写终端 |
@@ -128,7 +130,7 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 | 能力 | 状态 | 说明 |
 |---|---|---|
 | 真实用量采集 | 🟢 | execution-scoped 本地代理，解析真实响应 |
-| Codex App 本机用量 | 🟢 | 显式开启后只读桌面会话真实 Token，按实际 Provider/模型归属，复用唯一账本；内部 JSONL 格式适配，云端任务不覆盖 |
+| Codex 本机用量 | 🟢 | 只读 Codex App 和带来源标记的 ChatGPT CLI 会话真实 Token，按实际 Provider/模型归属，复用唯一账本；内部 JSONL 格式适配，云端任务不覆盖 |
 | Anthropic + OpenAI 双协议 | 🟢 | Claude 走 `/v1/messages`，Codex 走 OpenAI 兼容 `/v1` |
 | streaming 用量合并 | 🟢 | input/cache/output 在同一响应内合并 |
 | 服务商返回成本优先 | 🟢 | 有 `cost_usd` 用真实值 |
@@ -160,8 +162,10 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 |---|---|---|
 | 多 Bot 隔离 | 🟢 | 配置/PID/日志/会话按 bot 分离 |
 | 白名单鉴权 | 🟢 | 默认只允许 `allowedUserIds` |
-| 引导式初始化 | 🟢 | 服务商 → 模型 → 工作目录 → 引擎 |
-| 流式进度 | 🟢 | 编辑同一条消息，1500ms 节流 |
+| 引导式初始化 | 🟢 | Runtime Provider 模式先选服务商和模型，ChatGPT 模式的 Codex 直接进入工作目录步骤。已配置且可用时直接采用默认项目目录，跳过自动 `/init` |
+| Codex 参考图改图 | 🟢 | ChatGPT 登录模式接受单张图片说明或先传参考图再发指令，使用 Codex CLI 内置生图工具。当前回合的生成结果自动回传到发起聊天，发送失败时提示回传状态。 |
+| Codex ChatGPT 登录 | 🟢 | 具名 Bot 可在 CLI 或本机 Web 选择已有 ChatGPT 登录，Telegram `/model` 可从本机 Codex 目录选择模型和对应推理档位。未指定独立模型目录时，Bot 会将包含所选模型元数据的本机缓存传给 CLI。支持出站代理、调用记录与原生 Token 采集 |
+| 流式进度 | 🟢 | 编辑同一条消息，1500ms 节流。Codex 普通请求每次收到 CLI 输出或工具进度都会重新计时，连续 15 分钟无输出才会停止。 |
 | 上下文管理 | 🟢 | 最近 12 轮，1400 token 预算 |
 | 固定上下文 | 🟢 | `/pin` 最多 3 条 |
 | 引用注入 | 🟢 | 800 token 上限，按不可信内容转义 |
@@ -460,13 +464,13 @@ Web 是**企业控制面的操作界面**，不是 Provider 配置页的放大�
 
 本机启动验收要求：控制面静态入口缺失或无法读取时，在监听端口和打开浏览器前失败，明确提示源码构建或 npm 重装步骤；正常构建需验证首页及其引用的静态资源可访问。
 
-🟢 本机控制面已拆分为运行总览、用量统计、本地配置、运行记录、对外服务、帮助中心六个一级页面。用量统计支持 7/30/70 个 UTC 自然日筛选、Provider 汇总表、Token 趋势、GitHub 式周列 × 7 天小方格调用活动和带圆角轻量涂鸦纹理的占比图；短区间保留至少 70 天日历上下文，区间外日期以淡灰格标识，不作为零用量计入统计。成本卡片支持通过 core pricing API 按 Provider/模型维护美元/百万 token 价格，Provider 完整下拉列表合并当前配置、历史 usage 和已有价格键，模型下拉合并缓存目录、默认模型、历史 usage 模型和已有价格键，并支持手动输入模型；切换 Provider 时刷新对应模型和价格，空模型目录清除上一 Provider 的模型；按当前日期与 Provider 筛选计算成本，未定价事件单独计数；区间内空日期补零，点击日期跳转运行记录。数据来自唯一 usage 账本，包括 Runtime 代理和显式启用后的 Codex App 本机采集；不推测其他未采集的外部调用。App 采集不生成 Runtime 调用链路或工具会话。
+🟢 本机控制面已拆分为运行总览、用量统计、本地配置、运行记录、对外服务、帮助中心六个一级页面。用量统计支持 今天/7/30 个 UTC 自然日筛选、Provider 汇总表、Token 趋势、GitHub 式周列 × 7 天小方格调用活动和带圆角轻量涂鸦纹理的占比图；短区间保留至少 70 天日历上下文，区间外日期以淡灰格标识，不作为零用量计入统计。成本卡片支持通过 core pricing API 按 Provider/模型维护美元/百万 token 价格，Provider 完整下拉列表合并当前配置、历史 usage 和已有价格键，模型下拉合并缓存目录、默认模型、历史 usage 模型和已有价格键，并支持手动输入模型；切换 Provider 时刷新对应模型和价格，空模型目录清除上一 Provider 的模型；按当前日期与 Provider 筛选计算成本，未定价事件单独计数；区间内空日期补零，点击日期跳转运行记录。数据来自唯一 usage 账本，包括 Runtime 代理和显式启用后的 Codex App 本机采集；不推测其他未采集的外部调用。App 采集不生成 Runtime 调用链路或工具会话；运行记录提供标明来源的 Codex App 回合投影，按 session/turn ID 关联明确状态、模型和时间，可汇总唯一明确上下文中的已观测 Token，不推断请求级成本/实际 Provider，元数据和扫描有界。
 
-🟢 运行记录分为调用记录、工具会话、系统日志。调用列表按执行归组，侧边详情展示结果、Provider 过程与中文时间线；同 Provider 重试与跨 Provider 切换分开计数，缺少终止事件显示结果未知，结果 Provider 仅取明确终止证据。工具会话显示初始配置、起止、时长和退出码，调用关联只接受明确且匹配的 `sessionId`。系统日志按模型请求/服务检查/配置变更/系统运行分类，支持级别、Provider、分类和搜索筛选。最近记录摘要仍取 300 条日志和 30 次会话；完整历史区支持日志、调用、会话、用量分页查询、搜索、CSV/JSON 下载与每 2 秒刷新。新模型请求按独立 `traceId` 展示观测到的用量、成本来源、耗时及父 `executionId`，旧记录缺失关联时保持未知；下载只含白名单字段并防止 CSV 公式注入。
+🟢 运行记录分为调用记录、工具会话、系统日志。调用记录包含 Runtime 执行、Codex App 回合和 ChatGPT CLI 回合，后者明确标记任务粒度，失败/成功依原生终止证据，缺失或中止保持未知。调用列表按执行归组，侧边详情展示结果、Provider 过程与中文时间线；同 Provider 重试与跨 Provider 切换分开计数，缺少终止事件显示结果未知，结果 Provider 仅取明确终止证据。工具会话显示初始配置、起止、时长和退出码，调用关联只接受明确且匹配的 `sessionId`。系统日志按模型请求/服务检查/配置变更/系统运行分类，支持级别、Provider、分类和搜索筛选。最近记录摘要仍取 300 条日志和 30 次会话；用量统计页提供用量分页查询、搜索、CSV/JSON 下载与手动刷新。新模型请求按独立 `traceId` 展示观测到的用量、成本来源、耗时及父 `executionId`，旧记录缺失关联时保持未知；下载只含白名单字段并防止 CSV 公式注入。
 
 🟢 帮助中心的命令手册与 `ai help` 打开的 `docs/USAGE.html` 同源，完整覆盖命令索引、安装配置、模型使用、服务管理、记忆配置、消息接入、状态诊断、会话报告、凭据与历史、配置文件。`ai secrets` / `ai history` 的详细用法直接导航到凭据与历史，完整列出状态、迁移、备份、恢复及显式回滚的适用前提和限制；会话续用与请求日志筛选同步写入相应分类。验收要求正文规则、参数、注意事项及代码示例完整保留；支持命令分组筛选、跨分类全文搜索、详细说明导航、命令/整段示例复制、展开/收起与移动端目录。复制只写入剪贴板，不执行命令或配置写入。
 
-🟡 本地配置提供「服务配置、模型路由、工具配置、网络代理、消息接入、配置维护」六个分类，通过 core API 编辑 Provider、路由、Codex、Runtime/Provider 出站代理和 Telegram Bot；写入前展示变更预览，核心服务负责校验、原子写入、失败回滚和受限权限备份。Claude Code 用户连接可持久编辑并备份原文件；Bot 支持启停、重启与删除配置，删除保留会话/日志。完整记忆模块尚未实现，Web 暂不显示「记忆设置」tab 或 embedding 编辑表单；`ai memory embedding` 仍提供连接前置配置与探测，Telegram 的显式记忆和关键词检索保持可用。
+🟡 本地配置提供「服务配置、模型路由、工具配置、网络代理、消息接入、配置维护」六个分类，通过 core API 编辑 Provider、路由、Codex、Runtime/Provider 出站代理和 Telegram Bot；写入前展示变更预览，核心服务负责校验、原子写入、失败回滚和受限权限备份。Claude Code 和 Codex 配置并排展示，选择 Provider 后只读刷新模型目录；Claude Code 可持久编辑默认模型、各模型族别名覆盖和权限模式，保存时备份原文件；Codex 支持统一预览并修改推理强度、沙箱模式和审批策略，显示文件凭证中可读取的 ChatGPT 账号邮箱；Bot 支持启停、重启与删除配置，删除保留会话/日志。完整记忆模块尚未实现，Web 暂不显示「记忆设置」tab 或 embedding 编辑表单；`ai memory embedding` 仍提供连接前置配置与探测，Telegram 的显式记忆和关键词检索保持可用。
 
 🟡 对外服务支持按部署方式生成 API 上游、配置公网入口、选择已实现能力、创建可撤销的能力凭证、生成 Nginx 片段和调用示例。Runtime server 可按请求检查全局能力白名单与凭证能力；凭证支持 Provider/模型白名单、有效期、轮换、每分钟请求数和持久请求总额度；额度不是 Token/金额预算。组织权限仍未实现。SSH 模式支持显式确认的 Nginx/Certbot 部署计划；复杂网关和同机部署保留管理员边界。
 
@@ -544,7 +548,7 @@ ai log --print --trace trc_70d90ad64d1846bf   # 只打印该链路的各跳，�
 
 “本地配置 / 工具配置”页把已实现的 `ai set codex` core integration service 呈现为可查看、可确认、可回滚的 Web 管理操作。页面说明 Codex App、CLI 与 IDE extension 在同一 `CODEX_HOME` 下共享用户级 `config.toml`，同时区分 CLI `-c` 的进程级临时覆盖。页面读取并展示当前 `model_provider`、model、proxy、`config.toml` / `auth.json` 托管状态，但 API Key 只显示 configured/missing，不回显明文。
 
-🟢 本机用量采集设置已交付：Web「本地配置 → 工具配置」和 `ai set codex usage on|off|status|map <codex-provider-id> <provider-name>` 共用 core API，可编辑采集开关、Codex 目录和 Provider 映射。默认关闭；启用后在 dashboard 刷新或 `ai status` 时同步真实计数，按 Provider/模型汇入现有图表、价格估算与周用量。验收覆盖自动匹配与未知 ID 显式归属、映射后补计本次启用以来的记录、Cache Read 不重复计数、CLI/SDK 与 Runtime 代理排除、并发/文件重读/归档/游标恢复去重、关闭后保留数据且重新启用不补计关闭期间，以及异常格式或目录不可读时主面板继续可用。采集不保存对话和凭证，不修改 Codex 原生配置，不要求重启 App；内部 JSONL 格式兼容与云端运行仍是明确边界。
+🟢 本机用量采集设置已交付：历史会话 Provider ID 用于用量归属，独立于当前 Codex 用户级配置；删除 Runtime Provider 不会改写历史会话。Web 读取用户级配置的 Provider ID 以确定配置状态，凭证存在不等于登录状态已验证。Web 不提供采集设置，`ai set codex usage on|off|status|map <codex-provider-id> <provider-name>` 仍可管理。首次同步默认开启，保留既有关闭设置；启用后在 dashboard 刷新或 `ai status` 时同步真实计数，按 Provider/模型汇入现有图表、价格估算与周用量。仅在会话账户 ID 与当前凭证匹配时，新记录按凭证账户名称归属；无法确认时标记账户未知，已入账记录不改写。验收覆盖自动匹配、未知 ID 归属、账户匹配与Cache Read 不重复计数、未标记 CLI、SDK 与 Runtime 代理排除、并发/文件重读/归档/游标恢复去重、关闭后保留数据且重新启用不补计关闭期间，以及异常格式或目录不可读时主面板继续可用。采集不保存对话和凭证，不修改 Codex 原生配置，不要求重启 App；内部 JSONL 格式兼容与云端运行仍是明确边界。
 
 设置区必须覆盖三种与 CLI 等价的模式：`chatgpt`、`provider [name] [model]`、`proxy <endpoint|off>`。提交前显示等价 CLI 命令、目标配置 diff、重启需求、备份与失败回滚语义；提交后显示 operation progress 和最终 restart 状态。Web 不自行拼装或写入 TOML/JSON，所有读写复用同一 core integration API。
 
@@ -595,6 +599,8 @@ Provider 切换只更新 Codex App 用户级配置，不迁移已有原生历史
 
 ## 10. 已知限制
 
+- 🟡 Codex 桌面账号保留与模型菜单集成：Web 与 CLI（含交互）提供总开关、独立 Provider 名单和恢复入口。总开关备份并切换新对话的路由，名单配置不改写 Codex。macOS 用用户级 LaunchAgent 托管，终端或 Web 关闭不切换路由，手动关闭才卸载。经验证的 Claude 可使用 Messages 流式文本与标准函数工具；支持视觉的上游可接收本地图片附件，仍不支持服务端压缩。切换路由后需重开桌面端；真实 macOS 桌面界面仍需验收。
+
 用户会实际遇到的限制，按影响排序。
 
 | 限制 | 影响 | 计划 |
@@ -634,3 +640,5 @@ ADR、pinned version、SBOM、许可与漏洞审查、数据出境分类、contr
 | 本文 | 为什么做、做到哪一步、接下来做什么 | 开发者 + 产品 |
 
 文档是「完成」的一部分。产品方向或验收行为变更**必须**在同一次变更里更新本文。使命、北极星或三条硬不变量的变更**需要明确的人工批准**。
+
+Codex App 采集对未知 Provider ID 自动以 ID 归属；无法确认账户的 openai 记录标为 ChatGPT（账户未知），既有映射仍优先。CLI 和 SDK 独立会话采集、可靠账户归属仍未实现。

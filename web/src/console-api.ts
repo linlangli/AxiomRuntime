@@ -23,6 +23,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 }
 
 export interface ProviderStatus {
+  codexDesktop?: boolean
   name: string; baseUrl: string; mode: string; level: number; model: string; proxyUrl?: string
   health: 'ok' | 'error' | 'unknown'; healthScore: number | null; weeklyTokens: number
   usageShare: number; credentialConfigured: boolean; models: string[]; lastCheckedAt: string | null
@@ -48,6 +49,7 @@ export interface LogItem {
   inputTokens?: number | null; outputTokens?: number | null; totalTokens?: number | null; costUsd?: number | null; costSource?: string | null
 }
 export interface CallItem {
+  source?: 'codex_app' | 'codex_cli_chatgpt'
   id: string; state: 'succeeded' | 'failed' | 'unknown'; startedAt: string; lastEventAt: string; endedAt: string | null
   durationMs: number | null; observedDurationMs: number | null; provider: string | null; initialProvider: string | null
   model: string | null; tool: string | null; route: string[]; switchCount: number; retryCount: number
@@ -64,7 +66,7 @@ export interface ServiceExposure {
 export interface LocalSettings {
   runtime: { proxyUrl?: string; failoverDisabled?: boolean }
   embedding: null | { name: string; baseUrl: string; model: string; providerType: string; queryTask: string; passageTask: string; dimensions: number | null; credentialConfigured: boolean; lastCheckedAt: string | null }
-  bots: Array<{ name: string; running: boolean; pid: number | null; tokenConfigured: boolean; defaultEngine: 'claude' | 'codex'; defaultCwd: string; provider?: string; model?: string; proxyUrl?: string; allowedUserIds: number[]; allowAllUsers: boolean }>
+  bots: Array<{ name: string; running: boolean; pid: number | null; tokenConfigured: boolean; defaultEngine: 'claude' | 'codex'; codexAuth?: 'provider' | 'chatgpt'; codexModel?: string; defaultCwd: string; provider?: string; model?: string; proxyUrl?: string; allowedUserIds: number[]; allowAllUsers: boolean }>
   exposure: ServiceExposure
   backups: Array<{ id: string; createdAt: string }>
   managedFiles: string[]
@@ -89,7 +91,7 @@ export interface Dashboard {
   }
   pricing: Record<string, ModelPrice>
   calls: CallItem[]; logs: LogItem[]; sessions: SessionItem[]
-  codex: { providerId: string; model: string | null; proxy: string | null; authConfigured: boolean; configPresent: boolean; configPath: string; authPath: string }
+  codex: { accountEmail: string | null; authMode: string | null; providerName: string | null; baseUrl: string | null; reasoningEffort: string | null; sandboxMode: string | null; approvalPolicy: string | null; configError: string | null; providerId: string; runtimeProviderName: string | null; model: string | null; proxy: string | null; authConfigured: boolean; configPresent: boolean; configPath: string; authPath: string }
   settings: LocalSettings
   codexUsage: CodexUsageStatus
 }
