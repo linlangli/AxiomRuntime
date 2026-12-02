@@ -464,7 +464,7 @@
 npm install --global @offerpilot/axiomruntime
 ai --version
 ai setup</pre>
-            <p>0.0.7 包含本机 Web 控制台、图片参考图与多图生成；系统凭据库和 Windows 服务仍需目标环境验收。自动记忆与企业治理尚未实现。</p>
+            <p>0.0.8 新增 Codex 桌面统一网关，并改进本机 Web 控制台和 Telegram Bot；系统凭据库和 Windows 服务仍需目标环境验收。自动记忆与企业治理尚未实现。</p>
             <p>npm 包名是 <code>@offerpilot/axiomruntime</code>，安装后注册的可执行命令是 <code>ai</code>。需要 Node.js <code>22.19.0+</code>。</p>
             <p>如果 npm 显示 <code>EBADENGINE</code>，请先升级 Node.js 再重新安装，不要继续使用警告状态下安装的 CLI。</p>
             <p><code>ai --version</code> 无副作用地验证安装；<code>ai setup</code> 初始化 Runtime，并可在确认后安装缺失的 Claude Code/Codex。源码安装在仓库根目录依次执行 <code>npm ci</code>、<code>npm ci --prefix web</code>、<code>npm run link</code>，先构建 CLI/控制面再全局链接。<code>npm run smoke:package</code> 在临时目录安装真实 npm 包并验证 CLI、鉴权 API、历史备份/回滚、HTML/JS/CSS；不修改全局链接或用户真实配置。CI 包含 Linux/macOS/Windows matrix，正式 npm 发布也需通过。</p>
