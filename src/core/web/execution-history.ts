@@ -11,7 +11,7 @@ function historyCategory(event: LogEvent): HistoryCategory {
   if (checks.has(event.action)) return "check";
   if (/^(web_settings_|web_model_pricing_|codex_provider_set$|codex_proxy_set$|codex_usage_configured$)/.test(event.action)) return "config";
   if (successes.has(event.action) || failures.has(event.action) || switches.has(event.action) ||
-      /^(provider_resolved|provider_retry$|provider_failover_|fallback_skip_provider$|failover_disabled$|tool_start$|tool_spawn$|claude_start$|codex_start$|openai_usage_proxy_|runtime_server_request_settled$|image_generat)/.test(event.action)) return "model";
+      /^(provider_resolved|provider_retry$|provider_failover_|fallback_skip_provider$|failover_disabled$|tool_start$|tool_spawn$|claude_start$|codex_start$|openai_usage_proxy_|runtime_server_request_settled$|codex_desktop_request_settled$|image_generat)/.test(event.action)) return "model";
   return "system";
 }
 
@@ -40,7 +40,10 @@ type HistoryLog = ReturnType<typeof projectHistoryLogs>[number];
 function terminalResult(event: HistoryLog): "succeeded" | "failed" | null {
   if (failures.has(event.action)) return "failed";
   if (event.action === "openai_usage_proxy_request_settled") return event.outcome === "succeeded" ? "succeeded" : event.outcome === "failed" ? "failed" : null;
-  if (event.action === "runtime_server_request_settled") {
+  if (event.action === "codex_desktop_request_settled" && event.outcome) {
+    return event.outcome === "succeeded" || event.outcome === "failed" ? event.outcome : null;
+  }
+  if (event.action === "runtime_server_request_settled" || event.action === "codex_desktop_request_settled") {
     const status = Number(event.status);
     return Number.isInteger(status) && status >= 100 && status <= 599 ? status >= 200 && status < 400 ? "succeeded" : "failed" : null;
   }

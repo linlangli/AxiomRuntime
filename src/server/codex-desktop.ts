@@ -1,3 +1,4 @@
+import { accountAuthorization, accountModelAlias, listChatAccounts, parseAccountAlias, primaryAccount } from "../core/integrations/codex-accounts.js";
 import fs from "node:fs/promises";
 import https from "node:https";
 import type http from "node:http";
@@ -8,7 +9,7 @@ import { X509Certificate, createPrivateKey } from "node:crypto";
 import { zstdDecompressSync } from "node:zlib";
 import { parse } from "smol-toml";
 import { codexHome, desktopDir, desktopOrigin, desktopRoutes, desktopSecret } from "../core/integrations/codex-desktop.js";
-import { normalizeDesktopRelayInput } from "../core/integrations/codex-desktop-responses.js";
+import { desktopResponseOutcome, normalizeDesktopRelayInput } from "../core/integrations/codex-desktop-responses.js";
 import { buildClaudeMessages, claudeResponsesStream, DesktopClaudeInputError } from "../core/integrations/codex-desktop-claude.js";
 import { requestDesktopClaude } from "../core/integrations/codex-desktop-claude-verification.js";
 import { loadRuntimeConfig } from "../core/config/runtime-config.js";
@@ -40,6 +41,7 @@ const json = (res: http.ServerResponse, status: number, value: unknown) => {
 
 export function desktopHandler(secret: string, upstreamFetch = fetch) {
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
+    let dispatched: { provider: string; model: string } | undefined;
     try {
       if (req.headers.host !== new URL(desktopOrigin).host || req.headers.origin || req.headers["x-axiom-desktop"] !== secret) {
         return json(res, 403, { error: "Desktop credentials required." });
@@ -62,12 +64,33 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
         const proxy = globalProxy ?? await officialProxyUrl();
         const endpoint = new URL(official + "/models");
         if (url.searchParams.has("client_version")) endpoint.searchParams.set("client_version", url.searchParams.get("client_version")!);
-        const response = await upstreamFetch(endpoint, { headers, redirect: "error", signal: AbortSignal.any([abort.signal, AbortSignal.timeout(20000)]),
-          dispatcher: proxy ? getProxyDispatcher(proxy) : undefined });
-        if (!response.ok) { await response.body?.cancel(); return json(res, response.status, { error: "Official catalog unavailable." }); }
-        const data = await response.json();
-        if (!isRecord(data) || !Array.isArray(data.models)) throw new Error("Bad catalog.");
-        const models = data.models;
+        const readModels = async (auth: typeof headers) => {
+          const response = await upstreamFetch(endpoint, { headers: auth, redirect: "error", signal: AbortSignal.any([abort.signal, AbortSignal.timeout(20000)]),
+            dispatcher: proxy ? getProxyDispatcher(proxy) : undefined });
+          if (!response.ok) { await response.body?.cancel(); return { status: response.status, models: [] }; }
+          const data = await response.json();
+          if (!isRecord(data) || !Array.isArray(data.models)) throw new Error("Bad catalog.");
+          return { status: 200, models: data.models.filter(isRecord) };
+        };
+        const primary = await primaryAccount(req.headers.authorization.slice(7), headers["chatgpt-account-id"]);
+        const accounts = (await listChatAccounts()).filter(account => account.available && account.id !== primary?.id);
+        const [native, ...extra] = await Promise.all([
+          readModels(headers).catch(() => ({ status: 502, models: [] })),
+          ...accounts.map(async account => {
+            try {
+              const auth = await accountAuthorization(account.id, proxy, abort.signal);
+              const { models } = await readModels({ ...headers, ...auth.headers });
+              return { models: models.flatMap(entry => {
+                if (typeof entry.slug !== "string" || entry.visibility === "hide") return [];
+                const slug = accountModelAlias(account.id, entry.slug);
+                return slug ? [{ ...entry, slug, display_name: account.label + " · " + entry.slug, upgrade: null, use_responses_lite: false }] : [];
+              }) };
+            } catch { return { models: [] }; }
+          })
+        ] as const);
+        const models = native.models;
+        const accountModels = extra.flatMap(item => item.models);
+        if (native.status !== 200 && !accountModels.length) return json(res, native.status, { error: "Official catalog unavailable." });
         const aliases = routes.map(({ provider, model, alias, claude }) => {
           const entry = models.find(item => isRecord(item) && item.slug === model);
           return { ...(entry ?? { description: model, shell_type: "shell_command", base_instructions: "Help the user with coding tasks.",
@@ -75,7 +98,7 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
             experimental_supported_tools: [], input_modalities: ["text"] }), ...(claude ? { input_modalities: ["text", "image"] } : {}), priority: 1000, supported_in_api: true,
             slug: alias, display_name: provider.name + " · " + model, visibility: "list", upgrade: null, use_responses_lite: false };
         });
-        return json(res, 200, { models: [...models.map(model => ({ ...model, use_responses_lite: false })), ...aliases] });
+        return json(res, 200, { models: [...models.map(model => ({ ...model, ...(primary ? { display_name: primary.label + " · " + model.slug } : {}), use_responses_lite: false })), ...accountModels, ...aliases] });
       }
       let body: Record<string, unknown>;
       try {
@@ -88,11 +111,22 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
       } catch (error) { return json(res, error instanceof RequestBodyTooLargeError ? 413 : 400, {}); }
       const selected = String(body.model);
       const route = routes.find(item => item.alias === selected);
-      if (!route && selected.startsWith("axiom-")) return json(res, 404, { error: "Model disabled or unavailable." });
+      const accountRoute = parseAccountAlias(selected);
+      if (!route && !accountRoute && selected.startsWith("axiom-")) return json(res, 404, { error: "Model disabled or unavailable." });
       const base = route ? getToolBaseUrl("codex", route.provider) : official;
       const proxy = route ? resolveProviderProxy(route.provider, globalProxy) : globalProxy ?? await officialProxyUrl();
-      const model = route?.model ?? selected;
-      const provider = route?.provider.name ?? "ChatGPT";
+      const model = accountRoute?.model ?? route?.model ?? selected;
+      let provider = route?.provider.name ?? "";
+      if (accountRoute) {
+        const auth = await accountAuthorization(accountRoute.id, proxy, abort.signal).catch(() => null);
+        if (!auth) return json(res, 403, { error: "ChatGPT 账号已移除或登录失效，请在本地配置中检查该账号。" });
+        Object.assign(headers, auth.headers);
+        provider = "ChatGPT（" + auth.label + "）";
+      } else if (!provider) {
+        const primary = await primaryAccount(req.headers.authorization.slice(7), headers["chatgpt-account-id"]);
+        provider = "ChatGPT（" + (primary?.label ?? "账户未知") + "）";
+      }
+      dispatched = { provider, model };
       const request = { ...body, ...(route ? { input: normalizeDesktopRelayInput(body.input) } : {}), model };
       let response: Response;
       if (route?.claude) {
@@ -113,14 +147,24 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
           body: JSON.stringify(request)
         });
       }
+      if (accountRoute && response.status === 401) {
+        await response.body?.cancel();
+        await writeLog({ category: "provider", action: "codex_desktop_request_settled", message: "ChatGPT authorization rejected.", metadata: { provider, model, tool: "codex", status: 401 } });
+        // A managed login rejection must not trigger the desktop client's primary OAuth recovery.
+        return json(res, 403, { error: { message: "所选 ChatGPT 账号的授权已失效，请在工具配置中重新添加该账号。", type: "authentication_error" } });
+      }
       res.statusCode = response.status;
       const contentType = response.headers.get("content-type") ?? "application/octet-stream";
       res.setHeader("content-type", contentType);
       const captured = await streamResponse(response, res);
       res.end();
-      await recordUsageFromResponse({ provider, tool: "codex", fallbackModel: model, records: [], text: captured.toString("utf8"), contentType });
-      await writeLog({ category: "provider", action: "codex_desktop_request_settled", message: "Desktop request settled.", metadata: { provider, model, status: response.status } });
+      dispatched = undefined;
+      const text = captured.toString("utf8");
+      const outcome = desktopResponseOutcome(response.status, contentType, text);
+      await recordUsageFromResponse({ provider, tool: "codex", fallbackModel: model, records: [], text, contentType });
+      await writeLog({ category: "provider", action: "codex_desktop_request_settled", message: "Desktop request settled.", metadata: { provider, model, tool: "codex", status: response.status, outcome } });
     } catch (error) {
+      if (dispatched && !(error instanceof DesktopClaudeInputError)) await writeLog({ category: "provider", action: "codex_desktop_request_settled", message: "Desktop request interrupted.", metadata: { ...dispatched, status: 502, tool: "codex" } });
       if (error instanceof DesktopClaudeInputError && !res.headersSent) return json(res, 400, { error: { message: error.message, type: "invalid_request_error" } });
       if (!res.headersSent) json(res, 502, { error: "Desktop gateway unavailable." });
       else res.destroy();

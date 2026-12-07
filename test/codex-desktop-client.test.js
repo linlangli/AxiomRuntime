@@ -11,6 +11,7 @@ import test from 'node:test';
 import { Response } from 'undici';
 import { desktopDir, desktopOrigin, desktopRoutes, desktopSecret, registerDesktopGateway } from '../dist/core/integrations/codex-desktop.js';
 import { verifyDesktopClaudeModel } from '../dist/core/integrations/codex-desktop-claude-verification.js';
+import { primaryAccount } from '../dist/core/integrations/codex-accounts.js';
 import { writeProviders } from '../dist/core/config/providers-store.js';
 import { desktopHandler } from '../dist/server/codex-desktop.js';
 
@@ -47,6 +48,16 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
         { type: 'message_stop' }];
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\r\n\r\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
     };
+    const jwt = payload => 'test.' + Buffer.from(JSON.stringify(payload)).toString('base64url') + '.sig';
+    const email = 'second@example.test';
+    const secondaryToken = jwt({ exp: Date.now() / 1000 + 3600, 'https://api.openai.com/auth': { chatgpt_account_id: 'secondary' },
+      'https://api.openai.com/profile': { email } });
+    const secondary = await primaryAccount(secondaryToken, 'secondary');
+    const extraHome = path.join(desktopDir(), 'accounts', secondary.id);
+    await fs.mkdir(extraHome, { recursive: true });
+    await fs.writeFile(path.join(extraHome, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: {
+      id_token: jwt({ email }), account_id: 'secondary', access_token: secondaryToken, refresh_token: 'refresh-fixture'
+    } }));
     const handler = desktopHandler(secret, async (url, options) => {
       if (String(url).includes('/models')) return Response.json({ models });
       if (String(url).includes('/messages')) return claudeUpstream(url, options);
@@ -75,7 +86,13 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
     assert.equal((await desktopRoutes()).some(route => route.claude), false);
     await verifyDesktopClaudeModel('Claude', undefined, claudeUpstream);
     assert.equal((await desktopRoutes()).some(route => route.claude), true);
-    await fs.writeFile(path.join(config, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'test-only-api-key' }));
+    const primaryToken = jwt({ exp: Date.now() / 1000 + 3600, email: 'first@example.test',
+      'https://api.openai.com/profile': { email: 'first@example.test' },
+      'https://api.openai.com/auth': { chatgpt_account_id: 'primary', chatgpt_plan_type: 'plus' } });
+    const primaryCredentials = JSON.stringify({ auth_mode: 'chatgpt', last_refresh: new Date().toISOString(), tokens: {
+      access_token: primaryToken, id_token: primaryToken, refresh_token: 'primary-fixture-refresh', account_id: 'primary'
+    } });
+    await fs.writeFile(path.join(config, 'auth.json'), primaryCredentials);
     child = spawn(binary, ['app-server'], { cwd: home, stdio: ['pipe', 'pipe', 'ignore'], env: { ...env, CODEX_CA_CERTIFICATE: cert } });
     timer = setTimeout(() => child.kill('SIGKILL'), 25000);
     const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -85,6 +102,8 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
     await rpc('initialize', { clientInfo: { name: 'axiom_test', version: '1' }, capabilities: { experimentalApi: true } });
     child.stdin.write('{"method":"initialized"}\n');
     const list = await rpc('model/list', {});
+    const secondaryAlias = list.data.find(model => model.displayName === secondary.label + ' · gpt-unit')?.model;
+    assert.ok(secondaryAlias, 'secondary account absent from desktop menu');
     const alias = list.data.find(model => model.displayName === 'Relay · vendor-text')?.model;
     const claudeAlias = list.data.find(model => model.displayName === 'Claude · claude-opus-fixture')?.model;
     assert.ok(alias, 'relay absent from model/list: ' + list.data.map(model => model.displayName).join(', '));
@@ -94,7 +113,7 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
     const fixture = path.join(home, 'probe'); await fs.writeFile(fixture, 'read-only-tool-output');
     const picture = path.join(home, 'fixture.png');
     await fs.writeFile(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64'));
-    for (const model of ['gpt-unit', alias, claudeAlias, 'gpt-unit']) {
+    for (const model of ['gpt-unit', alias, claudeAlias, 'gpt-unit', secondaryAlias, 'gpt-unit']) {
       const input = [{ type: 'text', text: 'isolated-marker' }];
       if (model === claudeAlias) input.push({ type: 'localImage', path: picture });
       await rpc('turn/start', { threadId: thread.id, model, input });
@@ -106,7 +125,14 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
       const done = await until(msg => msg.method === 'turn/completed' && msg.params.threadId === thread.id);
       assert.equal(done.params.turn.status, 'completed', JSON.stringify(done.params.turn.error));
     }
-    assert.deepEqual(turns.map(turn => new URL(turn.url).host), ['chatgpt.com', 'relay.invalid', 'relay.invalid', 'chatgpt.com']);
+    assert.deepEqual(turns.map(turn => new URL(turn.url).host), ['chatgpt.com', 'relay.invalid', 'relay.invalid', 'chatgpt.com', 'chatgpt.com', 'chatgpt.com']);
+    assert.equal(turns[4].headers.authorization, 'Bearer ' + secondaryToken);
+    assert.equal(turns[4].headers['chatgpt-account-id'], 'secondary');
+    assert.equal(turns[4].body.model, 'gpt-unit');
+    assert.equal(turns[5].headers.authorization, 'Bearer ' + primaryToken);
+    assert.equal(turns[0].headers.authorization, turns[5].headers.authorization);
+    assert.equal(await fs.readFile(path.join(config, 'auth.json'), 'utf8'), primaryCredentials);
+    assert.match(JSON.stringify(turns[5].body.input), /ack-4/);
     assert.equal(turns[1].headers.Authorization, 'Bearer relay-key');
     assert.equal(turns[1].body.model, 'vendor-text');
     assert.match(JSON.stringify(turns[3].body.input), /ack-2/);

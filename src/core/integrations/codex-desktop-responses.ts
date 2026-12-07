@@ -16,3 +16,18 @@ export function normalizeDesktopRelayInput(input: unknown): unknown {
     };
   });
 }
+
+// A successful HTTP handshake can still carry a failed or interrupted Responses stream.
+export function desktopResponseOutcome(status: number, contentType: string, text: string) {
+  if (status < 200 || status >= 300) return "failed";
+  if (!contentType.includes("text/event-stream")) return "succeeded";
+  for (const line of text.split(/\r?\n/).reverse()) {
+    if (!line.startsWith("data:")) continue;
+    try {
+      const event = JSON.parse(line.slice(5));
+      if (event.type === "response.completed") return "succeeded";
+      if (["response.failed", "response.incomplete", "error"].includes(event.type)) return "failed";
+    } catch { /* Ignore keepalives and the capture boundary. */ }
+  }
+  return "unknown";
+}

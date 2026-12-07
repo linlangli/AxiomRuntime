@@ -607,6 +607,10 @@ ChatGPT 模式的 Telegram 模型和推理档位由 core 读取同一 `CODEX_HOM
 
 Claude adapter **必须**在构造参数和临时 settings **之前**检测 UID 0；此时 `bypassPermissions` 被约束为 `default`，继承的 bypass 设置从 execution-scoped settings 中移除，configured 与 effective 模式加上原因都可观测。**任何 Surface 或 adapter 都不得**从特权进程转发 `--dangerously-skip-permissions`。
 
+### 桌面网关的 ChatGPT 账号隔离
+
+Web 通过受本机 Host、Origin 和令牌保护的管理 API 委托原生 Codex app-server 登录。每次授权使用临时独立的 `CODEX_HOME` 和文件凭证后端，成功后按工作区账户 ID 与邮箱派生稳定标识，在账号锁下原子保存凭证。额外账号目录和刷新均独立，只有固定 ChatGPT 官方上游接收其凭证。网关使用选中凭证查询目录与请求模型，向现有 usage 记录器及该请求的 trace 传入实际账号标签。原生采集继续跳过 `axiom-desktop`，避免重复记账。
+
 ### Codex 持久配置 🟢
 
 持久的 vendor client 配置是**显式管理操作**，不是执行期 provider 路由。

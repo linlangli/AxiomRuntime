@@ -845,6 +845,7 @@ ai codex-gateway provider verify-claude kunkun claude-opus-4-6
 ai codex-gateway provider scan-claude kunkun</pre>
             <p>直接运行 <code>ai codex-gateway</code> 或在 <code>ai</code> 菜单选择「Codex 统一网关」可交互操作。切换总开关后完全退出并重开 Codex，再新建聊天；不会退出账号或迁移旧聊天。开启后，官方与第三方模型均走本机网关，第三方只收到推理所需的上下文和自身认证，不收到官方凭据。关闭后，新聊天使用原生 OpenAI。</p>
             <p>发往第三方时，桌面端无 <code>call_id</code> 的 Pages 快照会作为文本参考上下文转发；正常工具调用和官方模型请求不变。已有网关进程需重启以加载此兼容处理。</p>
+            <p>要使用多个 ChatGPT 账号，请到「本地配置 → 工具配置 → ChatGPT 账号」添加和授权，重复登录可更新凭证。开启桌面统一网关并重新打开 App 后，可在同一条网关对话中逐轮选择「邮箱 · 账号短标识 · 模型」。App 保留当前登录，选中账号接收本轮需要的对话和工具结果。调用和已观测的 Token 按请求账号记录。移除账号后，其旧菜单项停止接受新请求，历史记录保留。</p>
             <p>Claude 可通过 Anthropic Messages 接入。CLI 菜单可选 Provider 和模型进行验证，也可刷新目录并扫描未验证的模型；Web 在「Codex 桌面端统一网关 → Claude 模型验证」提供对应操作。刷新目录不调用模型。每个模型最多发送两次合成请求检查流式文本与工具回传，可能计费；交互操作在发送前确认，非交互扫描命令直接执行。扫描跳过已通过的模型，逐个报告结果；通过后仅在 Provider 已接入时加入菜单。验证不写 Codex 配置，也不更改登录或接入状态。</p>
             <p>上游支持视觉时，可发送本地图片附件（PNG、JPEG、GIF、WebP，单张最多 5 MiB）；网关不下载外链或解析文件 ID。仍不支持远程上下文压缩或 OpenAI 专用工具。</p>
             <p>macOS 使用当前登录用户的 LaunchAgent 托管网关；关闭终端或 Web 不会停止网关，下次登录 macOS 时继续启动。<code>ai codex-gateway status</code> 分别报告保存的路由和后台状态，日志在 Runtime 配置目录的 <code>codex-desktop/service.log</code>。如果旧版前台网关还在运行，先退出旧进程，再用 <code>ai codex-gateway start</code> 或 Web 的「启动后台服务」迁移。</p>

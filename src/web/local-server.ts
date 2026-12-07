@@ -1,3 +1,5 @@
+import { createAccountLogin } from "../core/web/codex-account-login.js";
+import { listChatAccounts, removeChatAccount } from "../core/integrations/codex-accounts.js";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
@@ -42,6 +44,7 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
   }
   const token = crypto.randomBytes(32).toString("hex");
   const desktop = options.desktopService ?? createDesktopGatewayService();
+  const accountLogin = createAccountLogin();
   let port = 0;
   const server = http.createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -62,6 +65,24 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
         }
         if (request.method !== "GET" && request.headers.origin !== `http://127.0.0.1:${port}`) {
           sendJson(response, 403, { error: "Invalid origin." });
+          return;
+        }
+        if (pathname === "/api/codex/desktop/accounts" && request.method === "GET") {
+          sendJson(response, 200, { accounts: await listChatAccounts(), login: accountLogin.status() });
+          return;
+        }
+        if (pathname === "/api/codex/desktop/accounts/login" && request.method === "POST") {
+          sendJson(response, 202, accountLogin.start());
+          return;
+        }
+        if (pathname === "/api/codex/desktop/accounts/login" && request.method === "DELETE") {
+          accountLogin.cancel();
+          sendJson(response, 200, {});
+          return;
+        }
+        if (pathname.startsWith("/api/codex/desktop/accounts/") && request.method === "DELETE") {
+          await removeChatAccount(pathname.slice("/api/codex/desktop/accounts/".length));
+          sendJson(response, 200, {});
           return;
         }
         if (request.method === "GET" && pathname === "/api/codex/desktop/gateway") {
@@ -125,6 +146,7 @@ export async function startLocalWebServer(options: { port?: number; assetRoot?: 
     server.once("error", reject);
     server.listen(options.port ?? 0, "127.0.0.1", () => { server.off("error", reject); resolve(); });
   });
+  server.once("close", () => accountLogin.cancel());
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Failed to start local Web server.");
   port = address.port;

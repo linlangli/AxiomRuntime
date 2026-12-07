@@ -24,7 +24,7 @@ const LOCK_OPTIONS = {
 } satisfies lockfile.LockOptions;
 
 const RESERVED_PROVIDER_IDS = new Set(["openai", "ollama", "lmstudio"]);
-const CHATGPT_CLI_ARGS = [
+export const CHATGPT_CLI_ARGS = [
   "-c", 'model_provider="openai"',
   "-c", 'forced_login_method="chatgpt"',
   "-c", 'cli_auth_credentials_store="file"'
@@ -515,7 +515,7 @@ async function completeChatGptLogin(authPath: string, login: Promise<number>): P
   await fs.chmod(authPath, 0o600);
 }
 
-function requireCodexCommand(): string {
+export function requireCodexCommand(): string {
   const command = resolveToolCommand("codex");
   if (!command) {
     throw new Error("Codex CLI not found. Run `ai setup --install-tools` first.");
@@ -527,7 +527,7 @@ async function runCodexChatGptLogin({ codexHome }: { codexHome: string }): Promi
   return spawnCodexWithChatGpt(requireCodexCommand(), codexHome, ["login"]);
 }
 
-function buildCodexChatGptEnv(codexHome: string, originator?: string): NodeJS.ProcessEnv {
+export function buildCodexChatGptEnv(codexHome: string, originator?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: codexHome };
   for (const key of ["OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "AI_GATEWAY_BASE_URL"]) {
     delete env[key];
