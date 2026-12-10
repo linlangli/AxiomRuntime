@@ -350,6 +350,7 @@ export async function executePromptLocked(
             .filter((attachment) => attachment.kind === "image" || attachment.mimeType?.startsWith("image/"))
             .map((attachment) => attachment.path),
           timeoutMs: options.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
+          idleTimeout: session.engine === "codex" && options.timeoutMs === undefined,
           onProgress: (update) => reporter.update(update),
           onPermission: async (req) => {
             if (session.approveAll) return true;

@@ -51,6 +51,7 @@ export type EngineExecuteParams = {
   onProgress?: (update: ProgressUpdate) => void | Promise<void>;
   signal?: AbortSignal;
   timeoutMs?: number;
+  idleTimeout?: boolean;
 };
 
 export type ProgressUpdate = {

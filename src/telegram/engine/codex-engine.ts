@@ -92,12 +92,13 @@ export class CodexEngine implements Engine {
         cwd: params.cwd,
         signal,
         timeoutMs: params.timeoutMs,
+        idleTimeout: params.idleTimeout,
         onStdout: (chunk) => progressParser.push(chunk)
       }, (child) => this.processes.set(params.chatId, child));
       progressParser.end();
 
       if (result.timedOut) {
-        throw new Error(formatEngineTimeout("Codex", params.timeoutMs, provider, model));
+        throw new Error(formatEngineTimeout("Codex", params.timeoutMs, provider, model, params.idleTimeout));
       }
       if (result.aborted) {
         throw new Error("任务已停止。");

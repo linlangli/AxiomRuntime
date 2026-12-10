@@ -286,7 +286,7 @@ CLI 和 Web 通过 `listDesktopClaudeModels` 复用 Provider 目录及验证记�
 
 ### Telegram 执行流程
 
-Telegram 初始化直接采用有效的 `defaultCwd` 并进入画像设置，跳过自动 `/init`，适用于与 Codex App 共用的项目。
+Telegram 初始化直接采用有效的 `defaultCwd` 并进入画像设置，跳过自动 `/init`，适用于与 Codex App 共用的项目。Codex 普通请求每次收到 CLI 输出或工具进度都会重新计时，连续 15 分钟无输出才会停止。
 
 ```mermaid
 flowchart TD

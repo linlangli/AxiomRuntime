@@ -3054,6 +3054,22 @@ test("telegram engine command resolver skips broken codex shim when app binary e
   assert.equal(command, "/Applications/Codex.app/Contents/Resources/codex");
 });
 
+test("CLI idle timeout renews on stdout and stderr, then expires after silence", async () => {
+  const result = await spawnCapture({
+    command: process.execPath,
+    args: ["-e", `
+      setTimeout(() => process.stdout.write("progress"), 300);
+      setTimeout(() => process.stderr.write("tool"), 850);
+      setTimeout(() => process.stdout.write("done"), 1400);
+      setInterval(() => {}, 1000);
+    `],
+    cwd: process.cwd(), env: process.env, timeoutMs: 800, idleTimeout: true
+  });
+  assert.equal(result.stdout, "progressdone");
+  assert.equal(result.stderr, "tool");
+  assert.equal(result.timedOut, true);
+});
+
 test("spawn capture times out and stops hanging processes", async () => {
   const result = await spawnCapture({
     command: process.execPath,
