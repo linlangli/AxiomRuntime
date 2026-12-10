@@ -382,6 +382,8 @@ ai image recover "./.ai-image-recovery/响应记录.json"       # 本地恢复�
 
 「运行记录 → 调用记录」和「用量统计 → 日志流水」使用实际请求账号与模型；缺少用量时保留未知。短标识区分同邮箱的不同工作区，旧记录保持原归属。授权凭证保存在 Runtime 配置目录的 `codex-desktop/accounts/`，由本机用户独占，受管配置快照不包含这些文件。更新已运行的网关后需重启后台服务加载新代码。
 
+ChatGPT 额度用完时，在当前对话的模型菜单选一个已接入的「Provider · 模型」，然后重新发送。请求使用该 Provider 的凭据和额度。即使官方模型目录返回限流或暂时不可用，网关仍返回已接入的第三方模型。若桌面界面在请求到达网关前禁用了发送，可使用 `ai use codex --provider <name> [model]` 启动兼容 Codex 的 Runtime Provider。
+
 **Claude 模型**：运行 `ai codex-gateway`，可从菜单刷新目录并查看状态、选择一个模型验证，或刷新目录并扫描未验证的模型。在 `ai web` 的「本地配置 → 服务配置 → Codex 桌面端统一网关 → Claude 模型验证」也可选 Provider，执行相同操作，Provider 的默认模型不必是 Claude。刷新目录不发送推理请求；上游目录刷新失败时保留缓存。扫描刷新目录后按确认的名单逐个验证，跳过已通过的模型，分别显示通过、未通过和待确认，不在打开页面或启动时自动消耗额度。
 
 脚本可用 `ai codex-gateway provider models kunkun` 查看验证状态、`ai codex-gateway provider verify-claude kunkun claude-opus-4-6` 验证指定模型，或用 `ai codex-gateway provider scan-claude kunkun` 扫描；扫描在非交互终端直接执行。每个模型最多发送两次真实请求（可能计费），只使用固定样例和合成工具结果，不携带聊天内容。通过后，Provider 已接入时模型会加入网关目录；验证不会更改 Codex 配置、登录或 Provider 的接入状态。若没看到新增模型则重开 Codex。Claude 路由支持流式文本、标准函数工具与本地图片附件（PNG、JPEG、GIF、WebP，单张最多 5 MiB）；图片会发送给所选 Provider，仍需上游支持视觉。网关不读取图片路径、不下载外链，也不转用其他平台的文件 ID。远程上下文压缩与 OpenAI 专用工具仍不支持；混合模型历史含不兼容内容时请选择新聊天。

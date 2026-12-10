@@ -48,13 +48,15 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
       }
       const url = new URL(req.url ?? "/", desktopOrigin);
       if (req.method === "GET" && url.pathname === "/health") { res.writeHead(204, { "x-axiom-desktop-pid": String(process.pid) }).end(); return; }
-      if (!req.headers.authorization?.startsWith("Bearer ")) return json(res, 403, { error: "Desktop credentials required." });
+      const authorization = req.headers.authorization;
+      const officialToken = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
       const catalog = req.method === "GET" && url.pathname === "/v1/models";
       const compact = url.pathname === "/v1/responses/compact";
       if (!catalog && !(req.method === "POST" && (url.pathname === "/v1/responses" || compact))) return json(res, 404, {});
       const routes = await desktopRoutes();
       const globalProxy = (await loadRuntimeConfig()).proxyUrl ?? null;
-      const headers: Record<string, string> = { authorization: req.headers.authorization, "content-type": "application/json" };
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (officialToken && authorization) headers.authorization = authorization;
       for (const key of ["chatgpt-account-id", "originator", "version", "user-agent", "openai-beta"]) {
         if (typeof req.headers[key] === "string") headers[key] = req.headers[key];
       }
@@ -72,10 +74,10 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
           if (!isRecord(data) || !Array.isArray(data.models)) throw new Error("Bad catalog.");
           return { status: 200, models: data.models.filter(isRecord) };
         };
-        const primary = await primaryAccount(req.headers.authorization.slice(7), headers["chatgpt-account-id"]);
-        const accounts = (await listChatAccounts()).filter(account => account.available && account.id !== primary?.id);
+        const primary = officialToken ? await primaryAccount(officialToken, headers["chatgpt-account-id"]) : null;
+        const accounts = officialToken ? (await listChatAccounts()).filter(account => account.available && account.id !== primary?.id) : [];
         const [native, ...extra] = await Promise.all([
-          readModels(headers).catch(() => ({ status: 502, models: [] })),
+          officialToken ? readModels(headers).catch(() => ({ status: 502, models: [] })) : { status: 403, models: [] },
           ...accounts.map(async account => {
             try {
               const auth = await accountAuthorization(account.id, proxy, abort.signal);
@@ -90,9 +92,10 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
         ] as const);
         const models = native.models;
         const accountModels = extra.flatMap(item => item.models);
-        if (native.status !== 200 && !accountModels.length) return json(res, native.status, { error: "Official catalog unavailable." });
+        if (abort.signal.aborted) return;
+        if (native.status !== 200 && !accountModels.length && !routes.length) return json(res, native.status, { error: "Official catalog unavailable." });
         const aliases = routes.map(({ provider, model, alias, claude }) => {
-          const entry = models.find(item => isRecord(item) && item.slug === model);
+          const entry = models.find(item => item.slug === model);
           return { ...(entry ?? { description: model, shell_type: "shell_command", base_instructions: "Help the user with coding tasks.",
             supported_reasoning_levels: [], support_verbosity: false, truncation_policy: { mode: "tokens", limit: 10000 },
             experimental_supported_tools: [], input_modalities: ["text"] }), ...(claude ? { input_modalities: ["text", "image"] } : {}), priority: 1000, supported_in_api: true,
@@ -113,6 +116,7 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
       const route = routes.find(item => item.alias === selected);
       const accountRoute = parseAccountAlias(selected);
       if (!route && !accountRoute && selected.startsWith("axiom-")) return json(res, 404, { error: "Model disabled or unavailable." });
+      if (!route && !officialToken) return json(res, 403, { error: "ChatGPT credentials required for official models." });
       const base = route ? getToolBaseUrl("codex", route.provider) : official;
       const proxy = route ? resolveProviderProxy(route.provider, globalProxy) : globalProxy ?? await officialProxyUrl();
       const model = accountRoute?.model ?? route?.model ?? selected;
@@ -123,7 +127,7 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
         Object.assign(headers, auth.headers);
         provider = "ChatGPT（" + auth.label + "）";
       } else if (!provider) {
-        const primary = await primaryAccount(req.headers.authorization.slice(7), headers["chatgpt-account-id"]);
+        const primary = await primaryAccount(officialToken, headers["chatgpt-account-id"]);
         provider = "ChatGPT（" + (primary?.label ?? "账户未知") + "）";
       }
       dispatched = { provider, model };

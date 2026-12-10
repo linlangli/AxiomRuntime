@@ -179,8 +179,13 @@ test("desktop registration, reversible config, scoped catalog and turn routing",
   await writeProviders([provider, { ...provider, name: "Hidden", codexDesktop: false }]);
   const [route] = await desktopRoutes();
   const calls = [];
+  let catalogFailure;
   const server = http.createServer(desktopHandler(secret, async (url, options) => {
     calls.push({ url: String(url), ...options });
+    if (String(url).includes("/models") && catalogFailure) {
+      if (catalogFailure === "offline") throw new Error("Network unavailable");
+      return Response.json({ error: { type: "usage_limit_reached" } }, { status: catalogFailure });
+    }
     if (String(url).startsWith("https://relay.example/") && JSON.parse(options.body).input?.some(item => item.type === "function_call_output" && !item.call_id)) {
       return Response.json({ error: "function_call_output requires call_id on HTTP requests" }, { status: 400 });
     }
@@ -189,9 +194,9 @@ test("desktop registration, reversible config, scoped catalog and turn routing",
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   context.after(() => server.close());
-  const request = (endpoint, body, key = secret) => new Promise((resolve, reject) => {
+  const request = (endpoint, body, key = secret, authenticated = true) => new Promise((resolve, reject) => {
     const req = http.request({ host: "127.0.0.1", port: server.address().port, path: "/v1/" + endpoint,
-      method: body ? "POST" : "GET", headers: { host: "127.0.0.1:48567", authorization: "Bearer official-only",
+      method: body ? "POST" : "GET", headers: { host: "127.0.0.1:48567", ...(authenticated ? { authorization: "Bearer official-only" } : {}),
         "chatgpt-account-id": "account", cookie: "private", "x-axiom-desktop": key } }, res => {
       let data = ""; res.on("data", chunk => { data += chunk; }); res.on("end", () => resolve([res.statusCode, JSON.parse(data)]));
     });
@@ -203,6 +208,21 @@ test("desktop registration, reversible config, scoped catalog and turn routing",
   assert.equal(status, 200);
   assert.ok(calls.at(-1).dispatcher, "official catalog uses the configured Codex proxy");
   assert.deepEqual(catalog.models.map(model => model.slug), [provider.model, route.alias]);
+  for (const failure of [403, 429, "offline"]) {
+    catalogFailure = failure;
+    const [localStatus, localCatalog] = await request("models");
+    assert.equal(localStatus, 200);
+    assert.deepEqual(localCatalog.models.map(model => model.slug), [route.alias]);
+  }
+  const beforeUnauthenticated = calls.length;
+  const [localStatus, localCatalog] = await request("models", undefined, secret, false);
+  assert.equal(localStatus, 200);
+  assert.deepEqual(localCatalog.models.map(model => model.slug), [route.alias]);
+  assert.equal((await request("responses", { model: provider.model }, secret, false))[0], 403);
+  assert.equal((await request("responses", { model: route.alias }, "invalid", false))[0], 403);
+  assert.equal(calls.length, beforeUnauthenticated);
+  assert.equal((await request("responses", { model: route.alias }, secret, false))[0], 200);
+  assert.deepEqual(calls.at(-1).headers, { "content-type": "application/json", Authorization: "Bearer relay-only" });
   for (const model of [provider.model, route.alias, provider.model]) {
     assert.equal((await request("responses", { model, input: ["history"] }))[0], 200);
     const call = calls.at(-1);
@@ -246,6 +266,8 @@ test("desktop registration, reversible config, scoped catalog and turn routing",
   await writeProviders([{ ...provider, codexDesktop: false }]);
   assert.equal((await request("responses", { model: route.alias }))[0], 404);
   assert.equal(calls.length, callCount);
+  catalogFailure = 429;
+  assert.equal((await request("models"))[0], 429);
 });
 
 test("Web and CLI separate provider membership from the reversible desktop gateway switch", async () => {

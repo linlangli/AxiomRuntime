@@ -268,6 +268,8 @@ Streaming 响应在首个文字、推理或工具参数增量前由代理暂存�
 
 `createDesktopGatewayService` 统一管理 CLI/Web 的 macOS 用户级 LaunchAgent。描述文件只含绝对路径，服务标识由 Runtime 配置根与 Codex Home 派生。启动时先核对 TLS、专用健康认证及 launchd PID，再注册路由；失败会清理本次创建的服务，不接管未知或旧版监听者。停止时先恢复原生配置，再删除登录自启定义并卸载；Web 启停不管理监听器。独立 worker 只运行既有 transport，状态分别报告保存的配置和后台监听健康状况。
 
+桌面传输先验证本机 Host、Origin 和网关密钥。官方推理要求 Codex 提供的 Bearer 凭据，并保留上游失败响应。第三方路由独立使用 `desktopRoutes` 和对应 Provider 凭据。官方目录失败或缺少官方 Bearer 时，`GET /v1/models` 仍发布本机授权的第三方别名；主账号目录失败时仍保留可用的额外账号模型，仅在额外账号与第三方路由都无可用模型时返回主账号目录错误。跨 Provider 切换由用户在模型菜单发起。
+
 桌面专用 Claude 路由由 `verifyDesktopClaudeModel` 验证指定模型的 Messages 流和函数调用往返；仅成功后写入 `codex-desktop/claude-models.json`，记录 Provider、端点、鉴权方案及模型组合的摘要，不写凭据或聊天。`desktopRoutes` 对该组合使用 Anthropic Messages，保留工具调用 ID 并转换流事件与用量，仍由原 UsageObserver 记账；不接管官方和原生 Responses 路由。用户消息和函数结果中的内嵌 `input_image` 经过大小和格式校验后转换成 Anthropic `image`，网关不访问文件路径、外链或文件 ID；视觉能力取决于上游。非标准工具定义不下发，服务端历史引用或远程压缩不受支持。
 
 CLI 和 Web 通过 `listDesktopClaudeModels` 复用 Provider 目录及验证记录；仅目录刷新时允许回退到缓存，不发送推理请求。`scanDesktopClaudeModels` 只接收已确认的候选 ID，重新对当前目录校验后串行验证，跳过已通过的组合，连接、超时或暂时性上游错误记为待确认；验证失败不写入成功记录。目录读取和推理入口不触发验证；控制面扫描不修改 Codex 登录、路由或 Provider 名单。

@@ -17,7 +17,7 @@ import { desktopHandler } from '../dist/server/codex-desktop.js';
 
 const binary = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
 
-test('bundled desktop backend switches official, Responses relay, and Claude with tool round trips over TLS', { skip: !existsSync(binary) }, async () => {
+test('bundled desktop backend switches from exhausted official quota to Responses relay and Claude over TLS', { skip: !existsSync(binary) }, async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'axiom-desktop-client-'));
   const originalEnv = { ...process.env };
   const config = path.join(home, '.codex');
@@ -33,6 +33,8 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
     const secret = await desktopSecret();
     const models = [{ slug: 'gpt-unit', display_name: 'Official', description: 'Test', base_instructions: 'Help with coding.', shell_type: 'shell_command', supported_reasoning_levels: [], visibility: 'list', supported_in_api: true, priority: 0, support_verbosity: false, truncation_policy: { mode: 'tokens', limit: 10000 }, experimental_supported_tools: [] }];
     const turns = [];
+    let officialLimit = true;
+    let rejectedOfficialRequests = 0;
     const claudeCalls = [];
     const claudeUpstream = async (url, options) => {
       assert.equal(String(url), 'https://claude.invalid/v1/messages');
@@ -62,7 +64,12 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
       if (String(url).includes('/models')) return Response.json({ models });
       if (String(url).includes('/messages')) return claudeUpstream(url, options);
       const body = JSON.parse(options.body);
-      const message = turns.length === 1 ? { id: 'fc_1', type: 'function_call', name: 'axiom_probe', arguments: '{}', call_id: 'call_test' } :
+      if (String(url).startsWith('https://chatgpt.com/') && officialLimit) {
+        assert.equal(options.headers['chatgpt-account-id'], 'primary');
+        rejectedOfficialRequests++;
+        return Response.json({ detail: { type: 'usage_limit_reached', message: 'Test quota exhausted' } }, { status: 429 });
+      }
+      const message = turns.length === 0 ? { id: 'fc_1', type: 'function_call', name: 'axiom_probe', arguments: '{}', call_id: 'call_test' } :
         { id: 'msg_' + turns.length, type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ack-' + turns.length }] };
       turns.push({ url: String(url), headers: options.headers, body });
       const id = 'resp_' + turns.length;
@@ -110,10 +117,15 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
     assert.ok(claudeAlias, 'Claude absent from model/list');
     const { thread } = await rpc('thread/start', { cwd: home, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never',
       dynamicTools: [{ name: 'axiom_probe', description: 'Read an isolated fixture', inputSchema: { type: 'object', properties: {} } }] });
+    await rpc('turn/start', { threadId: thread.id, model: 'gpt-unit', input: [{ type: 'text', text: 'quota-test' }] });
+    const rejected = await until(msg => msg.method === 'turn/completed' && msg.params.threadId === thread.id);
+    assert.equal(rejected.params.turn.status, 'failed');
+    assert.equal(rejectedOfficialRequests, 1);
     const fixture = path.join(home, 'probe'); await fs.writeFile(fixture, 'read-only-tool-output');
     const picture = path.join(home, 'fixture.png');
     await fs.writeFile(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64'));
-    for (const model of ['gpt-unit', alias, claudeAlias, 'gpt-unit', secondaryAlias, 'gpt-unit']) {
+    for (const model of [alias, claudeAlias, 'gpt-unit', secondaryAlias, 'gpt-unit']) {
+      if (model === 'gpt-unit') officialLimit = false;
       const input = [{ type: 'text', text: 'isolated-marker' }];
       if (model === claudeAlias) input.push({ type: 'localImage', path: picture });
       await rpc('turn/start', { threadId: thread.id, model, input });
@@ -125,18 +137,18 @@ test('bundled desktop backend switches official, Responses relay, and Claude wit
       const done = await until(msg => msg.method === 'turn/completed' && msg.params.threadId === thread.id);
       assert.equal(done.params.turn.status, 'completed', JSON.stringify(done.params.turn.error));
     }
-    assert.deepEqual(turns.map(turn => new URL(turn.url).host), ['chatgpt.com', 'relay.invalid', 'relay.invalid', 'chatgpt.com', 'chatgpt.com', 'chatgpt.com']);
-    assert.equal(turns[4].headers.authorization, 'Bearer ' + secondaryToken);
-    assert.equal(turns[4].headers['chatgpt-account-id'], 'secondary');
-    assert.equal(turns[4].body.model, 'gpt-unit');
-    assert.equal(turns[5].headers.authorization, 'Bearer ' + primaryToken);
-    assert.equal(turns[0].headers.authorization, turns[5].headers.authorization);
+    assert.deepEqual(turns.map(turn => new URL(turn.url).host), ['relay.invalid', 'relay.invalid', 'chatgpt.com', 'chatgpt.com', 'chatgpt.com']);
+    assert.equal(turns[3].headers.authorization, 'Bearer ' + secondaryToken);
+    assert.equal(turns[3].headers['chatgpt-account-id'], 'secondary');
+    assert.equal(turns[3].body.model, 'gpt-unit');
+    assert.equal(turns[4].headers.authorization, 'Bearer ' + primaryToken);
+    assert.equal(turns[2].headers.authorization, turns[4].headers.authorization);
     assert.equal(await fs.readFile(path.join(config, 'auth.json'), 'utf8'), primaryCredentials);
-    assert.match(JSON.stringify(turns[5].body.input), /ack-4/);
-    assert.equal(turns[1].headers.Authorization, 'Bearer relay-key');
-    assert.equal(turns[1].body.model, 'vendor-text');
-    assert.match(JSON.stringify(turns[3].body.input), /ack-2/);
-    assert.match(JSON.stringify(turns[3].body.input), /read-only-tool-output/);
+    assert.match(JSON.stringify(turns[4].body.input), /ack-3/);
+    assert.equal(turns[0].headers.Authorization, 'Bearer relay-key');
+    assert.equal(turns[0].body.model, 'vendor-text');
+    assert.match(JSON.stringify(turns[2].body.input), /ack-1/);
+    assert.match(JSON.stringify(turns[2].body.input), /read-only-tool-output/);
     assert.equal(claudeCalls.length, 4);
     const image = claudeCalls[2].messages.flatMap(message => message.content).find(part => part.type === 'image');
     assert.equal(image?.source.type, 'base64');
