@@ -250,7 +250,7 @@ function parseSetPositionals(args: string[]): string[] {
 
 async function promptApiKey(existing: string | undefined): Promise<string> {
   const message = existing ? "Embedding API key (leave blank to keep current)" : "Embedding API key";
-  const value = await promptText(message);
+  const value = await promptText(message, { secret: true });
   return value || existing || "";
 }
 

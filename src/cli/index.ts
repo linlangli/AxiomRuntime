@@ -26,7 +26,6 @@ import { runServerCommand } from "./commands/server.js";
 import { runSecretsCommand } from "./commands/secrets.js";
 import { runHistoryCommand } from "./commands/history.js";
 import { writeLog } from "../core/logs/log-service.js";
-import { promptSelect } from "./prompts/prompt.js";
 import { getCliCommand, registerCliCommand } from "./registry.js";
 import { redactCodexProxyCommandArgs } from "./sanitize-args.js";
 import { loadRuntimeConfig } from "../core/config/runtime-config.js";
@@ -55,7 +54,7 @@ async function main(): Promise<void> {
   });
 
   if (command === undefined) {
-    await runInteractive();
+    await runTerminalConsole();
     return;
   }
 
@@ -151,26 +150,9 @@ function maskSecretArg(value: string): string {
   return value ? "[redacted]" : "";
 }
 
-async function runInteractive(): Promise<void> {
-  const interactiveCommandNames = ["setup", "use", "image", "set", "codex-gateway", "proxy", "failover", "add", "memory", "telegram", "models", "check", "status", "session", "report", "doctor", "log", "context", "help", "last"];
-  const command = await promptSelect("AI Gateway", [
-    ...interactiveCommandNames
-      .flatMap((name) => {
-        const item = getCliCommand(name);
-        return item ? [{ label: item.description, value: item.name }] : [];
-      }),
-    { label: "provider list", value: "provider:list" },
-    { label: "provider edit", value: "provider:edit" },
-    { label: "provider delete", value: "provider:delete" },
-    { label: "exit", value: "exit" }
-  ]);
-
-  if (command === "exit") return;
-  if (command === "provider:list") await runListCommand();
-  if (command === "provider:edit") await runProviderEditCommand();
-  if (command === "provider:delete") await runProviderDeleteCommand();
-  const registered = getCliCommand(command);
-  if (registered) await registered.run([]);
+async function runTerminalConsole() {
+  const { runTerminalConsole: open } = await import("./tui/console.js");
+  await open();
 }
 
 async function runProviderCommand(args: string[]): Promise<void> {
@@ -195,6 +177,7 @@ async function runProviderCommand(args: string[]): Promise<void> {
 }
 
 function registerBuiltInCommands(): void {
+  registerCliCommand({ name: "tui", description: "终端控制台", run: runTerminalConsole });
   registerCliCommand({ name: "codex-gateway", description: "Codex 统一网关", run: runCodexGatewayCommand });
   registerCliCommand({ name: "secrets", description: "Manage Provider OS credentials", interactive: false, run: runSecretsCommand });
   registerCliCommand({ name: "history", description: "Manage usage/session history storage", interactive: false, run: runHistoryCommand });

@@ -109,7 +109,7 @@ export async function getWebDashboard() {
   };
 }
 
-async function readCodexConfigSummary() {
+export async function readCodexConfigSummary() {
   const codexHome = path.resolve(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"));
   const configPath = path.join(codexHome, "config.toml");
   const authPath = path.join(codexHome, "auth.json");

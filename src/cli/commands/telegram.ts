@@ -224,7 +224,7 @@ async function addBot(nameArg?: string): Promise<void> {
   if (botExists(name)) {
     throw new Error(`Bot "${name}" already exists. Use \`ai telegram config ${name}\` to edit.`);
   }
-  const token = await promptText("Telegram bot token");
+  const token = await promptText("Telegram bot token", { secret: true });
   if (!token.trim()) throw new Error("Token is required.");
   const allowedUserIds = await promptText("Allowed user IDs (comma-separated, empty for allowAll)");
   let proxyUrl = await promptProxyUrl({ optional: true });
@@ -494,7 +494,7 @@ async function editBotConfigInteractive(name: string): Promise<void> {
     }
     const current = String(config[field as keyof TelegramConfig] ?? (field === "codexAuth" ? "provider" : ""));
     const value = field === "token"
-      ? await promptText("token (leave empty to keep current)") || current
+      ? await promptText("token (leave empty to keep current)", { secret: true }) || current
       : await promptText(field, { defaultValue: current });
     config = await setBotConfigValue(name, field, value);
   }
@@ -550,7 +550,7 @@ async function editTelegramConfigInteractive(): Promise<void> {
     }
     const current = String(config[field as keyof TelegramConfig] ?? (field === "codexAuth" ? "provider" : ""));
     const value = field === "token"
-      ? await promptText("token (leave empty to keep current)") || current
+      ? await promptText("token (leave empty to keep current)", { secret: true }) || current
       : await promptText(field, { defaultValue: current });
     config = await setTelegramConfigValue(field, value);
   }

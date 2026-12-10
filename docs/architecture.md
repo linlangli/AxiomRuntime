@@ -126,6 +126,8 @@ src/
 
 本机 Web 的补齐能力均通过共享 core API：`claude-settings.ts` 备份并编辑用户连接字段，`bot-service.ts` 为 Web 与具名 Bot CLI 提供同一生命周期锁，并在发送停止信号前校验进程归属标识；升级前启动且没有标识的旧 Bot 需核实 PID 并手动停止后重新启动。`history-service.ts` 从既有日志、会话和唯一 usage ledger 投影分页与 CSV/JSON 导出；由用户手动刷新，用量/会话可显式迁移至 SQLite 后索引分页，日志逐块扫描且只保留当前页；完整调用聚合和总览仍读取相应历史，不保证大规模性能。`service-playground.ts` 将瞬态调用凭证和请求转交现有 API，只有协议有效的公网成功调用才写入与当前开放/SSH 配置指纹绑定的验证记录。图片编辑转换为 multipart，调用输入、凭证和图片不写配置或日志。`runtime-tools.ts` 仅注册两个只读查询，不能执行任意 Shell。`credential-policy.ts` 在能力交集授权后检查有效期、Provider/模型白名单与原子请求计数；计数属于准入状态，不能充当 UsageObserver 账本，凭证轮换和快照恢复不重置计数。快照纳入 SSH 连接配置但不纳入专用私钥、known_hosts、准入计数或验证记录；恢复保留当前凭证集合。
 
+终端控制台位于 `src/cli/tui`。导航只在选择期间接管终端输入，原生工具启动前恢复终端。操作调用已注册的 CLI 或共享 core 服务。历史查询和导出复用 `queryWebHistory`，不启动 Web 服务。
+
 ## 4. 目标分层架构
 
 ```mermaid
