@@ -4,6 +4,7 @@ import { readCodexConfigSummary } from "../../core/web/dashboard-service.js";
 import {
   listChatAccounts,
   loginChatAccount,
+  readChatAccountQuota,
   removeChatAccount,
 } from "../../core/integrations/codex-accounts.js";
 import { loadRuntimeConfig } from "../../core/config/runtime-config.js";
@@ -16,7 +17,7 @@ import {
 import { readModelPricing, removeModelPrice, upsertModelPrice } from "../../core/usage/pricing.js";
 import { promptText } from "../prompts/prompt.js";
 import { choice, confirm, required, show } from "./forms.js";
-import { pick } from "./picker.js";
+import { MenuCancelled, pick } from "./picker.js";
 
 export async function selectProvider() {
   const items = await listProviders();
@@ -130,30 +131,83 @@ export async function codexOptions() {
 
 export async function accounts() {
   const list = await listChatAccounts();
-  const id = await pick("ChatGPT 额外账号", [
-    ...list.map((a) => ({
-      label: a.label,
-      value: a.id,
-      detail: a.available ? "可用 · 打开移除选项" : "需要重新授权",
+  const entries = [
+    ...list.map((account) => ({
+      label: account.label,
+      value: account,
+      detail: account.available ? "打开账号操作" : "需要重新授权",
     })),
-    { label: "添加账号或重新授权", value: "new" },
-  ]);
-  if (id === "new") {
-    const config = await loadRuntimeConfig();
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    process.once("SIGINT", abort);
+    { label: "添加账号", value: null },
+  ];
+  let previous: (typeof list)[number] | undefined;
+  while (true) {
+    const account = await pick("ChatGPT 额外账号", entries, previous);
+    if (!account) return authorizeAccount();
+    previous = account;
+
+    let action;
     try {
-      show("请在官方授权页登录目标账号。按 Ctrl+C 取消等待。");
-      await loginChatAccount(config.proxyUrl ?? null, controller.signal, show);
-      show("账号授权已保存");
-    } finally {
-      process.off("SIGINT", abort);
+      action = await choice(account.label, ["查看余额", "重新授权", "移除账号"] as const);
+    } catch (error) {
+      if (!(error instanceof MenuCancelled)) throw error;
+      continue;
     }
-  } else {
-    await confirm(`从网关移除 ${list.find((a) => a.id === id)!.label}？`);
-    await removeChatAccount(id);
+
+    if (action === "重新授权") return authorizeAccount(account);
+    if (action === "查看余额") {
+      if (account.available) await showAccountQuota(account.id);
+      else show("该账号需要重新授权。请先选择「重新授权」，然后查看余额。");
+      return;
+    }
+
+    await confirm(`从网关移除 ${account.label}？`);
+    await removeChatAccount(account.id);
     show("账号已移除");
+    return;
+  }
+}
+
+async function authorizeAccount(account?: { id: string; label: string }) {
+  const config = await loadRuntimeConfig();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  process.once("SIGINT", abort);
+  try {
+    const target = account ? account.label : "目标账号";
+    show(`请在官方授权页登录 ${target}。按 Ctrl+C 取消等待。`);
+    await loginChatAccount(config.proxyUrl ?? null, controller.signal, show, account?.id);
+    show("账号授权已保存");
+  } finally {
+    process.off("SIGINT", abort);
+  }
+}
+
+async function showAccountQuota(id: string) {
+  const config = await loadRuntimeConfig();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  process.once("SIGINT", abort);
+  try {
+    show("正在查询 Codex 额度…");
+    const quota = await readChatAccountQuota(id, config.proxyUrl ?? null, controller.signal);
+    show(quota.label);
+    if (quota.ordinaryUsageAllowed === false) show("当前无法使用套餐内额度。");
+    if (!quota.limits.length) show("Codex 暂未提供该账号的额度窗口。");
+    for (const limit of quota.limits) {
+      show(limit.name);
+      for (const window of limit.windows) {
+        const slot = window.slot === "primary" ? "主要窗口" : "次要窗口";
+        const minutes = window.durationMinutes;
+        const duration = minutes === null ? slot : minutes % 1440 === 0
+          ? `${minutes / 1440} 天窗口` : minutes % 60 === 0 ? `${minutes / 60} 小时窗口` : `${minutes} 分钟窗口`;
+        const reset = window.resetsAt === null ? "重置时间未知"
+          : `重置于 ${new Date(window.resetsAt * 1000).toLocaleString("zh-CN", { timeZoneName: "short" })}`;
+        const percent = window.remainingPercent.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+        show(`  ${duration} · 剩余 ${percent}% · ${reset}`);
+      }
+    }
+  } finally {
+    process.off("SIGINT", abort);
   }
 }
 

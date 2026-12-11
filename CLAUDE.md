@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Use `develop` for development unless the user explicitly requests a different branch.
+
 ## Build & Development Commands
 
 ```bash

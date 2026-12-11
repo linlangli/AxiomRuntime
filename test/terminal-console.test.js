@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { clean, matches } from "../dist/cli/tui/picker.js";
@@ -21,6 +21,7 @@ for (const columns of [90, 54]) {
     async (t) => {
       const root = await mkdtemp(path.join(os.tmpdir(), "axiom-tui-"));
       t.after(() => rm(root, { recursive: true, force: true }));
+      await mkdir(path.join(root, "codex-desktop", "accounts", "0123456789abcdef0123456789abcdef"), { recursive: true });
       // A TTY-shaped pipe makes the keystroke sequence deterministic on every platform.
       const child = spawn(
         process.execPath,
@@ -79,6 +80,27 @@ for (const columns of [90, 54]) {
       await screen("› 初始化 Runtime");
       child.stdin.write("\x1b[D");
       await screen("› 维护与诊断");
+      child.stdin.write("管理 ChatGPT 额外账号");
+      await screen("› 管理 ChatGPT 额外账号");
+      child.stdin.write("\r");
+      const accountList = await screen("› 01234567");
+      assert.match(accountList, /添加账号/);
+      assert.doesNotMatch(accountList, /查看余额|移除账号/);
+      child.stdin.write("\r");
+      const accountMenu = await screen("移除账号");
+      assert.match(accountMenu, /› 查看余额/);
+      assert.match(accountMenu, /重新授权/);
+      child.stdin.write("\x1b");
+      await screen("› 01234567");
+      child.stdin.write("\r");
+      await screen("› 查看余额");
+      child.stdin.write("\r");
+      const unavailable = await screen("按回车返回");
+      assert.match(unavailable, /请先选择「重新授权」，然后查看余额/);
+      child.stdin.write("\r");
+      await screen("› 管理 ChatGPT 额外账号");
+      child.stdin.write("\x1b[D");
+      await screen("› 模型与账号");
       child.stdin.write("\x1b");
       assert.equal((await exit)[0], 0);
     },

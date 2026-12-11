@@ -85,7 +85,7 @@ export const sections: Section[] = [
       cmd("删除 Provider", "provider", "delete"),
       cmd("探测模型目录", "models"),
       cmd("检查 Provider 连接", "check"),
-      task("管理 ChatGPT 额外账号", accounts, "codex login 登录"),
+      task("管理 ChatGPT 额外账号", accounts, "codex login 登录 重新授权 查看余额 查询剩余额度"),
       cmd("切换 Codex 登录方式、模型或代理", "set", "codex"),
       task("查看与修改 Codex 参数", codexOptions, "推理 沙箱 审批"),
       task("配置 Claude Code 默认模型与权限", claudeSettings),

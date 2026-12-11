@@ -16,6 +16,10 @@ Read these documents before making architectural or product changes:
 
 All three documents mark implementation status explicitly (🟢 shipped / 🟡 partial / 🔴 planned). Never treat a 🔴 item as available.
 
+## Branch Workflow
+
+Use `develop` for development unless the user explicitly requests a different branch.
+
 ## Architecture Rules
 
 - Put reusable business behavior in `src/core`; delivery surfaces must call stable core APIs.

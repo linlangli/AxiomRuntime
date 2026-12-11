@@ -615,6 +615,10 @@ Claude adapter **必须**在构造参数和临时 settings **之前**检测 UID 
 
 Web 通过受本机 Host、Origin 和令牌保护的管理 API 委托原生 Codex app-server 登录。每次授权使用临时独立的 `CODEX_HOME` 和文件凭证后端，成功后按工作区账户 ID 与邮箱派生稳定标识，在账号锁下原子保存凭证。额外账号目录和刷新均独立，只有固定 ChatGPT 官方上游接收其凭证。网关使用选中凭证查询目录与请求模型，向现有 usage 记录器及该请求的 trace 传入实际账号标签。原生采集继续跳过 `axiom-desktop`，避免重复记账。
 
+终端账号管理调用 core 的 `readChatAccountQuota`。它在同一账号锁下检查凭证、刷新临期授权，并使用所选账号的 `CODEX_HOME` 通过 app-server 的 `account/rateLimits/read` 读取官方额度。若响应携带 `accountId`，必须与授权一致。查询支持单计量项和按 `limitId` 返回的多个计量项，通过 Runtime 默认代理连接，不写入用量账本。
+
+终端对指定账号重新授权时，将所选标识传给 `loginChatAccount`。新凭证派生出的标识必须一致，且账号在持锁保存时仍须存在，避免授权过程覆盖其他账号或重新创建期间已移除的账号。
+
 ### Codex 持久配置 🟢
 
 持久的 vendor client 配置是**显式管理操作**，不是执行期 provider 路由。

@@ -31,7 +31,7 @@ test('bundled desktop backend switches from exhausted official quota to Response
     assert.equal(tls.status, 1, 'must decline actual keychain changes');
     const cert = path.join(desktopDir(), 'localhost.pem');
     const secret = await desktopSecret();
-    const models = [{ slug: 'gpt-unit', display_name: 'Official', description: 'Test', base_instructions: 'Help with coding.', shell_type: 'shell_command', supported_reasoning_levels: [], visibility: 'list', supported_in_api: true, priority: 0, support_verbosity: false, truncation_policy: { mode: 'tokens', limit: 10000 }, experimental_supported_tools: [] }];
+    const models = [{ slug: 'gpt-unit', display_name: 'Official', description: 'Test', base_instructions: 'Help with coding.', shell_type: 'shell_command', supported_reasoning_levels: [{ effort: 'medium', description: 'Medium' }, { effort: 'high', description: 'High' }], default_reasoning_level: 'medium', supports_reasoning_effort_updates: true, visibility: 'list', supported_in_api: true, priority: 0, support_verbosity: false, truncation_policy: { mode: 'tokens', limit: 10000 }, experimental_supported_tools: [] }];
     const turns = [];
     let officialLimit = true;
     let rejectedOfficialRequests = 0;
@@ -109,7 +109,7 @@ test('bundled desktop backend switches from exhausted official quota to Response
     await rpc('initialize', { clientInfo: { name: 'axiom_test', version: '1' }, capabilities: { experimentalApi: true } });
     child.stdin.write('{"method":"initialized"}\n');
     const list = await rpc('model/list', {});
-    const secondaryAlias = list.data.find(model => model.displayName === secondary.label + ' · gpt-unit')?.model;
+    const secondaryAlias = list.data.find(model => model.displayName === 'second · gpt-unit')?.model;
     assert.ok(secondaryAlias, 'secondary account absent from desktop menu');
     const alias = list.data.find(model => model.displayName === 'Relay · vendor-text')?.model;
     const claudeAlias = list.data.find(model => model.displayName === 'Claude · claude-opus-fixture')?.model;
@@ -128,7 +128,7 @@ test('bundled desktop backend switches from exhausted official quota to Response
       if (model === 'gpt-unit') officialLimit = false;
       const input = [{ type: 'text', text: 'isolated-marker' }];
       if (model === claudeAlias) input.push({ type: 'localImage', path: picture });
-      await rpc('turn/start', { threadId: thread.id, model, input });
+      await rpc('turn/start', { threadId: thread.id, model, input, ...(model === secondaryAlias ? { effort: 'high' } : {}) });
       if (model === alias || model === claudeAlias) {
         const call = await until(msg => msg.method === 'item/tool/call' || msg.method === 'turn/completed');
         assert.equal(call.params.tool, 'axiom_probe');
@@ -140,6 +140,7 @@ test('bundled desktop backend switches from exhausted official quota to Response
     assert.deepEqual(turns.map(turn => new URL(turn.url).host), ['relay.invalid', 'relay.invalid', 'chatgpt.com', 'chatgpt.com', 'chatgpt.com']);
     assert.equal(turns[3].headers.authorization, 'Bearer ' + secondaryToken);
     assert.equal(turns[3].headers['chatgpt-account-id'], 'secondary');
+    assert.equal(turns[3].body.reasoning?.effort, 'high');
     assert.equal(turns[3].body.model, 'gpt-unit');
     assert.equal(turns[4].headers.authorization, 'Bearer ' + primaryToken);
     assert.equal(turns[2].headers.authorization, turns[4].headers.authorization);

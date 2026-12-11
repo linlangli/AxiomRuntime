@@ -23,6 +23,10 @@ import { isRecord } from "../core/utils/is-record.js";
 import { readBoundedRequestBody, RequestBodyTooLargeError } from "./runtime-server.js";
 
 const official = "https://chatgpt.com/backend-api/codex";
+function accountModelName(label: string, model: string) {
+  return label.split("@", 1)[0] + " · " + model;
+}
+
 const maxBytes = 32 * 1024 * 1024;
 
 async function officialProxyUrl() {
@@ -84,7 +88,7 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
               return { models: models.flatMap(entry => {
                 if (typeof entry.slug !== "string" || entry.visibility === "hide") return [];
                 const slug = accountModelAlias(account.id, entry.slug);
-                return slug ? [{ ...entry, slug, display_name: account.label + " · " + entry.slug, upgrade: null, use_responses_lite: false }] : [];
+                return slug ? [{ ...entry, slug, display_name: accountModelName(account.label, entry.slug), upgrade: null, use_responses_lite: false }] : [];
               }) };
             } catch { return { models: [] }; }
           })
@@ -100,7 +104,7 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
             experimental_supported_tools: [], input_modalities: ["text"] }), ...(claude ? { input_modalities: ["text", "image"] } : {}), priority: 1000, supported_in_api: true,
             slug: alias, display_name: provider.name + " · " + model, visibility: "list", upgrade: null, use_responses_lite: false };
         });
-        return json(res, 200, { models: [...models.map(model => ({ ...model, ...(primary ? { display_name: primary.label + " · " + model.slug } : {}), use_responses_lite: false })), ...accountModels, ...aliases] });
+        return json(res, 200, { models: [...models.map(model => ({ ...model, ...(primary && typeof model.slug === "string" ? { display_name: accountModelName(primary.label, model.slug) } : {}), use_responses_lite: false })), ...accountModels, ...aliases] });
       }
       let body: Record<string, unknown>;
       try {

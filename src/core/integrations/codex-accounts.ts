@@ -6,7 +6,7 @@ import { SettingsInputError } from "../config/service-exposure.js";
 import { isRecord } from "../utils/is-record.js";
 import { codexHome, desktopDir } from "./codex-desktop.js";
 import { atomicWriteFile } from "./codex-provider-config.js";
-import { nativeAccountAuth } from "./codex-account-auth.js";
+import { nativeAccountAuth, nativeAccountRateLimits } from "./codex-account-auth.js";
 
 const root = () => path.join(desktopDir(), "accounts");
 const validId = /^[a-f0-9]{32}$/;
@@ -69,16 +69,27 @@ function accountLock<T>(id: string, fn: () => Promise<T>) {
 export async function removeChatAccount(id: string) {
   return accountLock(id, () => fs.rm(home(id), { recursive: true, force: true }));
 }
-export async function loginChatAccount(proxy: string | null, signal: AbortSignal, onUrl: (url: string) => void) {
+export async function loginChatAccount(
+  proxy: string | null,
+  signal: AbortSignal,
+  onUrl: (url: string) => void,
+  expectedId?: string,
+) {
   await fs.mkdir(root(), { recursive: true, mode: 0o700 });
   const staging = await fs.mkdtemp(path.join(root(), ".login-"));
   try {
     await nativeAccountAuth(staging, proxy, signal, onUrl);
     const account = await credentials(staging);
+    if (expectedId !== undefined && account.id !== expectedId) {
+      throw new SettingsInputError("授权的 ChatGPT 账号与所选账号不一致，请使用所选账号及工作区重试。");
+    }
     await accountLock(account.id, async () => {
+      const dir = home(account.id);
+      if (expectedId !== undefined && !(await fs.stat(dir).catch(() => null))?.isDirectory()) {
+        throw new SettingsInputError("所选 ChatGPT 账号已不存在，请从「添加账号」重新添加。");
+      }
       signal.throwIfAborted();
-      await fs.mkdir(home(account.id), { recursive: true, mode: 0o700 });
-      await atomicWriteFile(path.join(home(account.id), "auth.json"), account.raw, 0o600);
+      await atomicWriteFile(path.join(dir, "auth.json"), account.raw, 0o600);
     });
   } finally { await fs.rm(staging, { recursive: true, force: true }); }
 }
@@ -91,15 +102,63 @@ export function parseAccountAlias(alias: string) {
 }
 export async function accountAuthorization(id: string, proxy: string | null, signal: AbortSignal) {
   return accountLock(id, async () => {
-    const dir = home(id);
-    let account = await credentials(dir);
-    if (account.id !== id) throw unavailable();
-    const exp = claims(account.token).exp;
-    if (typeof exp !== "number" || exp * 1000 < Date.now() + 60_000) {
-      await nativeAccountAuth(dir, proxy, signal);
-      account = await credentials(dir);
-      if (account.id !== id) throw unavailable();
-    }
+    const account = await refreshedCredentials(id, proxy, signal);
     return { label: account.label, headers: { authorization: "Bearer " + account.token, "chatgpt-account-id": account.accountId } };
+  });
+}
+
+async function refreshedCredentials(id: string, proxy: string | null, signal: AbortSignal) {
+  const dir = home(id);
+  let account = await credentials(dir);
+  if (account.id !== id) throw unavailable();
+  const exp = claims(account.token).exp;
+  if (typeof exp !== "number" || exp * 1000 < Date.now() + 60_000) {
+    await nativeAccountAuth(dir, proxy, signal);
+    account = await credentials(dir);
+    if (account.id !== id) throw unavailable();
+  }
+  return account;
+}
+
+function quotaWindow(window: unknown, slot: "primary" | "secondary") {
+  if (!isRecord(window) || typeof window.usedPercent !== "number" ||
+    !Number.isFinite(window.usedPercent) || window.usedPercent < 0) return [];
+  const { windowDurationMins, resetsAt } = window;
+  return [{
+    slot,
+    remainingPercent: Math.max(0, 100 - window.usedPercent),
+    durationMinutes: Number.isSafeInteger(windowDurationMins) && Number(windowDurationMins) > 0
+      ? Number(windowDurationMins) : null,
+    resetsAt: typeof resetsAt === "number" && resetsAt > 0 && Number.isFinite(new Date(resetsAt * 1000).getTime())
+      ? resetsAt : null,
+  }];
+}
+
+export async function readChatAccountQuota(id: string, proxy: string | null, signal: AbortSignal) {
+  return accountLock(id, async () => {
+    const account = await refreshedCredentials(id, proxy, signal);
+    const result = await nativeAccountRateLimits(home(id), proxy, signal);
+    if (!isRecord(result) || !isRecord(result.rateLimits)) {
+      throw new SettingsInputError("Codex 返回的额度数据不可用。");
+    }
+    if (result.accountId != null && result.accountId !== account.accountId) throw unavailable();
+
+    const snapshots = isRecord(result.rateLimitsByLimitId) ? Object.entries(result.rateLimitsByLimitId) : [];
+    const legacy = result.rateLimits;
+    const legacyId = typeof legacy.limitId === "string" && legacy.limitId ? legacy.limitId : "codex";
+    if (!snapshots.some(([limitId, snapshot]) => limitId === legacyId && isRecord(snapshot))) {
+      snapshots.unshift([legacyId, legacy]);
+    }
+    const limits = snapshots.flatMap(([limitId, snapshot]) => {
+      if (!isRecord(snapshot)) return [];
+      const windows = [...quotaWindow(snapshot.primary, "primary"), ...quotaWindow(snapshot.secondary, "secondary")];
+      if (!windows.length) return [];
+      return [{ limitId, name: typeof snapshot.limitName === "string" && snapshot.limitName.trim() || limitId, windows }];
+    });
+    return {
+      label: account.label,
+      ordinaryUsageAllowed: typeof result.ordinaryUsageAllowed === "boolean" ? result.ordinaryUsageAllowed : null,
+      limits,
+    };
   });
 }
