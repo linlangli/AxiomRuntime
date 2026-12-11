@@ -184,7 +184,7 @@ export async function runTerminalConsole() {
   }
   await terminalMenus.run(true, async () => {
     const root: Entry<Destination>[] = [
-      ...sections.map((s) => ({ ...s, preview: s.tasks.map((t) => t.label), value: s })),
+      ...sections.map((s) => ({ ...s, children: s.tasks.map((t) => ({ ...t, value: t })), value: s })),
       { label: "退出", value: "exit" },
     ];
     const all = sections.flatMap((s) =>
@@ -195,32 +195,17 @@ export async function runTerminalConsole() {
         keywords: [t.keywords, s.label].join(" "),
       })),
     );
-    let section: Section | undefined, previous: Destination | undefined;
+    let section: Section | undefined, previous: Task | undefined;
     while (true) {
       let selected: Destination;
       try {
-        selected = section
-          ? await pick<Destination>(
-              section.label,
-              [...section.tasks.map((t) => ({ ...t, value: t })), { label: "← 返回首页", value: "exit" }],
-              previous,
-            )
-          : await pick<Destination>("控制台  /  " + basename(process.cwd()), root, previous, all);
+        selected = await pick<Destination>("控制台  /  " + basename(process.cwd()), root, section, all, previous);
       } catch (e) {
         if (!(e instanceof MenuCancelled)) throw e;
-        selected = "exit";
+        return;
       }
-      if (selected === "exit") {
-        if (!section) return;
-        previous = section;
-        section = undefined;
-        continue;
-      }
-      if ("tasks" in selected) {
-        section = selected;
-        previous = undefined;
-        continue;
-      }
+      if (selected === "exit") return;
+      if ("tasks" in selected) continue;
       previous = selected;
       section = sections.find((s) => s.tasks.includes(selected));
       console.log("\n◆ " + selected.label + "\n");

@@ -14,58 +14,73 @@ test("terminal search matches words across category and task, strips terminal co
   assert.equal(clean("\x1b[2J名称\n下一行"), "名称 下一行");
 });
 
-test(
-  "terminal console restores input and returns to its section after running an action",
-  { timeout: 12000 },
-  async (t) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "axiom-tui-"));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    // A TTY-shaped pipe makes the keystroke sequence deterministic on every platform.
-    const child = spawn(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
-    process.stdin.isTTY = process.stdout.isTTY = true;
-    process.stdin.setRawMode = raw => { process.stdin.isRaw = raw; };
-    process.stdout.columns = 90;
-    process.stdout.rows = 24;
-    process.argv = [process.execPath, "ai", "tui"];
-    process.on("exit", () => { if (process.stdin.isRaw) process.exitCode = 3; });
-    await import("./dist/cli/index.js");
-  `,
-      ],
-      { env: { ...process.env, AI_GATEWAY_HOME: root, NO_COLOR: "1" } },
-    );
-    t.after(() => child.kill());
-    const exit = once(child, "exit");
-    let output = "";
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      output += chunk;
-    });
-    async function screen(needle) {
-      while (!output.includes(needle)) {
-        await Promise.race([
-          once(child.stdout, "data"),
-          exit.then(() => {
-            throw new Error("Premature exit");
-          }),
-        ]);
+for (const columns of [90, 54]) {
+  test(
+    `terminal console navigates with arrow keys and restores input at ${columns} columns`,
+    { timeout: 12000 },
+    async (t) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "axiom-tui-"));
+      t.after(() => rm(root, { recursive: true, force: true }));
+      // A TTY-shaped pipe makes the keystroke sequence deterministic on every platform.
+      const child = spawn(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `
+      process.stdin.isTTY = process.stdout.isTTY = true;
+      process.stdin.setRawMode = raw => { process.stdin.isRaw = raw; };
+      process.stdout.columns = ${columns};
+      process.stdout.rows = 24;
+      process.argv = [process.execPath, "ai", "tui"];
+      process.on("exit", () => { if (process.stdin.isRaw) process.exitCode = 3; });
+      await import("./dist/cli/index.js");
+    `,
+        ],
+        { env: { ...process.env, AI_GATEWAY_HOME: root, NO_COLOR: "1" } },
+      );
+      t.after(() => child.kill());
+      const exit = once(child, "exit");
+      let output = "";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        output += chunk;
+      });
+      async function screen(needle) {
+        while (!output.includes(needle)) {
+          await Promise.race([
+            once(child.stdout, "data"),
+            exit.then(() => {
+              throw new Error("Premature exit");
+            }),
+          ]);
+        }
+        const frame = output;
+        output = "";
+        return frame;
       }
-      output = "";
-    }
-    await screen("控制台");
-    child.stdin.write("版本");
-    await screen("搜索  版本");
-    child.stdin.write("\r");
-    await screen("按回车返回");
-    child.stdin.write("\r");
-    await screen("维护与诊断");
-    child.stdin.write("\x1b");
-    await screen("控制台");
-    child.stdin.write("\x1b");
-    assert.equal((await exit)[0], 0);
-  },
-);
+      await screen("控制台");
+      child.stdin.write("版本");
+      await screen("搜索  版本");
+      child.stdin.write("\r");
+      await screen("按回车返回");
+      child.stdin.write("\r");
+      await screen("› 查看版本");
+      child.stdin.write("\x1b[D");
+      await screen("› 维护与诊断");
+      child.stdin.write("\x1b[C");
+      const focused = await screen("› 初始化 Runtime");
+      assert.equal(focused.includes("│"), columns === 90);
+      child.stdin.write("\x1b[B");
+      await screen("› 查看 Provider 健康状态");
+      child.stdin.write("\x1b");
+      await screen("› 维护与诊断");
+      child.stdin.write("\r");
+      await screen("› 初始化 Runtime");
+      child.stdin.write("\x1b[D");
+      await screen("› 维护与诊断");
+      child.stdin.write("\x1b");
+      assert.equal((await exit)[0], 0);
+    },
+  );
+}
