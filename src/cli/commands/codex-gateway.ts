@@ -1,10 +1,11 @@
+import { ensureDesktopCertificateTrust } from "../../core/integrations/codex-desktop-tls.js";
 import { readProviders } from "../../core/config/providers-store.js";
 import { setDesktopGatewayProvider } from "../../core/integrations/codex-desktop.js";
 import { listDesktopClaudeModels, scanDesktopClaudeModels, verifyDesktopClaudeModel } from "../../core/integrations/codex-desktop-claude-verification.js";
 import { createDesktopGatewayService } from "../../server/codex-desktop-service.js";
 import { promptConfirm, promptSelect } from "../prompts/prompt.js";
 
-const usage = "Usage: ai codex-gateway [start|off|status|provider <list|on <name>|off <name>|models <name>|scan-claude <name>|verify-claude <name> [model]>]";
+const usage = "Usage: ai codex-gateway [start|setup-tls|off|status|provider <list|on <name>|off <name>|models <name>|scan-claude <name>|verify-claude <name> [model]>]";
 
 async function printClaudeCatalog(name: string, refresh = false) {
   const catalog = await listDesktopClaudeModels(name, refresh);
@@ -68,6 +69,11 @@ export async function runCodexGatewayCommand(args: string[]) {
   }
 
   const [action, subcommand, name] = args;
+  if (action === "setup-tls" && args.length === 1) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("请在 macOS 交互终端中运行证书配置。");
+    if (await configureTls()) console.log("本机 HTTPS 证书已通过 macOS 信任验证。");
+    return;
+  }
   if (action === "status" && args.length === 1) {
     const { enabled, providerId, running, logPath } = await createDesktopGatewayService().status();
     console.log(`Codex 已保存的路由：${enabled ? "统一网关" : providerId === "openai" ? "原生 OpenAI" : providerId}（不代表桌面已重载）`);
@@ -97,6 +103,15 @@ export async function runCodexGatewayCommand(args: string[]) {
   }
   if (action !== "start" || args.length !== 1) throw new Error(usage);
 
+  if (process.stdin.isTTY && process.stdout.isTTY && !await configureTls()) return;
   await createDesktopGatewayService().start();
   console.log("统一网关已在后台运行，可以关闭终端。首次切换请完全退出并重开 Codex，再新建聊天；用 `ai codex-gateway off` 停止并切回原生。");
+}
+
+
+function configureTls() {
+  return ensureDesktopCertificateTrust(async fingerprint => {
+    console.log(`本机 HTTPS 证书 · 127.0.0.1\nSHA-256 ${fingerprint}`);
+    return promptConfirm("在当前 macOS 用户的钥匙串中信任此证书？系统可能要求授权");
+  });
 }

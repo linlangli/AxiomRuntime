@@ -12,7 +12,8 @@ import { SettingsInputError } from "../core/config/service-exposure.js";
 import { getConfigRoot } from "../core/config/paths.js";
 import { codexHome, desktopDir, desktopOrigin, desktopSecret, disableDesktopGateway, getDesktopGatewayStatus, registerDesktopGateway } from "../core/integrations/codex-desktop.js";
 import { atomicWriteFile } from "../core/integrations/codex-provider-config.js";
-import { readDesktopTransportTls, verifyDesktopTransport } from "./codex-desktop.js";
+import { verifyDesktopTransport } from "./codex-desktop.js";
+import { readDesktopTransportTls } from "../core/integrations/codex-desktop-tls.js";
 
 const execute = promisify(execFile);
 const runLaunchctl = async (args: string[]) => (await execute("/bin/launchctl", args, { timeout: 15_000, maxBuffer: 256 * 1024 })).stdout;

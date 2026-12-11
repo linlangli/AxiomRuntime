@@ -4,8 +4,7 @@ import https from "node:https";
 import type http from "node:http";
 import path from "node:path";
 import { fetch } from "undici";
-import { createSecureContext } from "node:tls";
-import { X509Certificate, createPrivateKey } from "node:crypto";
+import { readDesktopTransportTls } from "../core/integrations/codex-desktop-tls.js";
 import { zstdDecompressSync } from "node:zlib";
 import { parse } from "smol-toml";
 import { codexHome, desktopDir, desktopOrigin, desktopRoutes, desktopSecret } from "../core/integrations/codex-desktop.js";
@@ -174,21 +173,6 @@ export function desktopHandler(secret: string, upstreamFetch = fetch) {
       else res.destroy();
     }
   };
-}
-
-export async function readDesktopTransportTls() {
-  const dir = desktopDir();
-  const [cert, key] = await Promise.all(["localhost.pem", "localhost-key.pem"].map(name => fs.readFile(path.join(dir, name)))).catch(() => {
-    throw new SettingsInputError("请先配置本机受信任 HTTPS 证书（见使用手册 Codex 桌面端）；未修改 Codex。");
-  });
-  try {
-    createSecureContext({ cert, key });
-    const identity = new X509Certificate(cert);
-    if (!identity.checkIP("127.0.0.1") || Date.parse(identity.validFrom) > Date.now() || Date.parse(identity.validTo) <= Date.now() || !identity.checkPrivateKey(createPrivateKey(key))) throw new Error();
-  } catch {
-    throw new SettingsInputError("本机证书无效、已过期或不匹配。未修改 Codex。");
-  }
-  return { cert, key };
 }
 
 export async function startDesktopTransport() {

@@ -833,7 +833,7 @@ ai set codex proxy off</pre>
           <section class="panel" id="codex-usage">
             <p>桌面网关优先使用 Runtime 全局出站代理访问官方目录和模型，也会读取 Codex 的 <code>[proxy].url</code> 作为后备。</p>
             <h2>集成到 Codex 桌面模型菜单</h2>
-            <p>在 <code>ai web</code> 的「本地配置 → 服务配置 → Codex 桌面端统一网关」切换总开关；Provider 名单可独立设置，移除后拒绝该 Provider 的新请求。首次开启网关前，在 macOS 运行安装目录下的 <code>scripts/setup-codex-desktop-tls.command</code>，信任仅限 127.0.0.1 的本机证书。</p>
+            <p>在 <code>ai web</code> 的「本地配置 → 服务配置 → Codex 桌面端统一网关」切换总开关；Provider 名单可独立设置，移除后拒绝该 Provider 的新请求。在 macOS 终端启动统一网关时会自动准备证书，确认指纹并按系统提示授权后继续。也可先运行 <code>ai codex-gateway setup-tls</code>，再到 Web 开启网关。</p>
             <pre>ai codex-gateway start
 ai codex-gateway off
 ai codex-gateway status

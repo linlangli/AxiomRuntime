@@ -81,6 +81,7 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 | 图片生成 | `ai image 51talk-image "提示词"` | 使用指定 Provider 的默认图片模型生成并安全保存 |
 | 远程执行 | Telegram Bot | 手机上跑，带进度和审批 |
 | Codex 桌面端配置 | `ai set codex` | 原子写 + 失败回滚 + 重启时清理旧凭证环境 |
+| Codex 网关证书配置 | `ai codex-gateway start` / TUI | macOS 首次启动生成本机证书，确认指纹并完成系统授权后继续；可用 `setup-tls` 单独准备证书 |
 | Codex 网关 Claude 模型验证 | `ai codex-gateway` 菜单 / `ai web` | 可选模型或扫描未验证目录，明确请求成本，不改变登录或路由 |
 | 环境诊断 | `ai doctor` | 自动修复损坏的内部状态文件 |
 | 内网 API | `npm run server` | OpenAI 兼容 + Agent Run |

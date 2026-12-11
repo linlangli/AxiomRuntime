@@ -368,7 +368,7 @@ ai image recover "./.ai-image-recovery/响应记录.json"       # 本地恢复�
 
 桌面网关访问官方目录和官方模型时，优先使用 Runtime 全局出站代理，其次使用 Codex 已配置的 `[proxy].url`。第三方仍按 Provider 和 Runtime 的代理配置出站。
 
-**桌面模型菜单集成（与下面的旧式账号切换命令独立）：** 在 macOS 上先运行随包的 `scripts/setup-codex-desktop-tls.command`，确认证书指纹并手动同意信任本机 HTTPS 叶证书。也可自行提供受本机 Codex 信任、SAN 包含 127.0.0.1 的 `localhost.pem` / `localhost-key.pem`，放在 Runtime 配置根目录的 `codex-desktop/`，私钥权限 0600。不要禁用 TLS 检查。
+**桌面模型菜单集成**：在 macOS 交互终端，从 TUI 选「模型与账号 → 管理 Codex 统一网关 → 启动并启用统一网关」，或运行 `ai codex-gateway start`。首次使用时会生成仅用于 `127.0.0.1` 的 HTTPS 叶证书并显示 SHA-256 指纹。确认后写入当前用户钥匙串，macOS 可能弹出授权窗口。信任验证通过后继续启用网关。若只准备证书供 Web 使用，可运行 `ai codex-gateway setup-tls`。也可自行提供受信任、SAN 包含 `127.0.0.1` 的 `localhost.pem` / `localhost-key.pem`，存入 Runtime 配置根目录的 `codex-desktop/`，私钥权限为 `0600`。已有证书过期或文件不完整时需要更换成对文件。
 
 1. 在 `ai web` 的「本地配置 → 服务配置 → Codex 桌面端统一网关」开启总开关，或运行 `ai codex-gateway start`。后台 HTTPS 健康检查成功后才备份并切换 Codex 配置；不会替换已有其他自定义 Provider，也不会接管已有全局 `model_catalog_json` 的配置。
 2. 通过名单开关或 `ai codex-gateway provider on "Nexus"` 接入第三方；用 `provider off "Nexus"` 移除，`provider list` 查看。名单不切换 Codex 路由、不依赖证书，移除后旧菜单项也不能发起新请求。通常上游须支持原生 Responses；Claude 可单独验证 Anthropic Messages 路由。

@@ -264,7 +264,7 @@ Streaming 响应在首个文字、推理或工具参数增量前由代理暂存�
 
 ### Provider 配置探测 🟢
 
-桌面端是独立本机入口：`Provider.codexDesktop` 默认关闭，仅控制名单；`desktopRoutes` 是模型目录与推理的共同授权源。Web 与 CLI 调用相同的配置控制接口，以 Codex 顶层 `model_provider` 为总开关的事实来源，并通过本机证书及私有网关密钥验证、复用 loopback TLS transport。该传输不暴露管理 API，不调用公开服务凭证、不参与自动降级。官方地址固定，第三方从空 header 集构造请求，两条路线均拒绝重定向。第三方 Responses 转发将已知无 `call_id` 的 Pages 快照编码为文本参考上下文，不伪造工具调用关联，也不修改官方请求。切换总开关原子修改 Codex 配置，恢复锚点是同锁下的原配置副本，不修改登录凭据或 Provider 名单。流与用量复用 Runtime transport / UsageObserver，不引入第二本账。
+桌面端是独立本机入口：`Provider.codexDesktop` 默认关闭，仅控制名单；`desktopRoutes` 是模型目录与推理的共同授权源。Web 与 CLI 调用相同的配置控制接口，以 Codex 顶层 `model_provider` 为总开关的事实来源，并通过本机证书及私有网关密钥验证、复用 loopback TLS transport。交互 CLI 与 TUI 在启动前调用共享证书配置，复用 OpenSSL 生成脚本与 macOS Security 校验。只有用户确认指纹后才为当前用户添加限定 127.0.0.1 的 SSL 信任，授权失败时不切换路由。该传输不暴露管理 API，不调用公开服务凭证、不参与自动降级。官方地址固定，第三方从空 header 集构造请求，两条路线均拒绝重定向。第三方 Responses 转发将已知无 `call_id` 的 Pages 快照编码为文本参考上下文，不伪造工具调用关联，也不修改官方请求。切换总开关原子修改 Codex 配置，恢复锚点是同锁下的原配置副本，不修改登录凭据或 Provider 名单。流与用量复用 Runtime transport / UsageObserver，不引入第二本账。
 
 `createDesktopGatewayService` 统一管理 CLI/Web 的 macOS 用户级 LaunchAgent。描述文件只含绝对路径，服务标识由 Runtime 配置根与 Codex Home 派生。启动时先核对 TLS、专用健康认证及 launchd PID，再注册路由；失败会清理本次创建的服务，不接管未知或旧版监听者。停止时先恢复原生配置，再删除登录自启定义并卸载；Web 启停不管理监听器。独立 worker 只运行既有 transport，状态分别报告保存的配置和后台监听健康状况。
 
