@@ -1,5 +1,6 @@
 import { fetch, type Dispatcher } from "undici";
 import { buildProviderAuthHeaders } from "../providers/provider-request-profile.js";
+import { isUnimplementedResponsesConversion } from "../providers/responses-compatibility.js";
 import type { ProviderAuthScheme } from "../types.js";
 
 export type ResponsesChatFallbackInput = {
@@ -60,6 +61,7 @@ export function shouldFallbackResponsesToChat(outcome: NativeResponsesOutcome): 
   if (effectiveStatus >= 200 && effectiveStatus < 300 && isEventStream(outcome.contentType)) {
     return false;
   }
+  if (isUnimplementedResponsesConversion(effectiveStatus, outcome.bodyText)) return true;
   if (isTransientStatus(effectiveStatus)) return false;
   if (mentionsResponsesUnsupported(outcome.bodyText)) return true;
   // Classic "this route/endpoint does not exist" from chat-only gateways.

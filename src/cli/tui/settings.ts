@@ -16,6 +16,7 @@ import {
 } from "../../core/web/local-settings.js";
 import { readModelPricing, removeModelPrice, upsertModelPrice } from "../../core/usage/pricing.js";
 import { promptText } from "../prompts/prompt.js";
+import { formatAccountQuota } from "./account-quota.js";
 import { choice, confirm, required, show } from "./forms.js";
 import { MenuCancelled, pick } from "./picker.js";
 
@@ -186,26 +187,18 @@ async function showAccountQuota(id: string) {
   const config = await loadRuntimeConfig();
   const controller = new AbortController();
   const abort = () => controller.abort();
+  const { stdout } = process;
+  const showLoading = typeof stdout.clearLine === "function" && stdout.columns >= 16 && process.env.TERM !== "dumb";
   process.once("SIGINT", abort);
   try {
-    show("正在查询 Codex 额度…");
-    const quota = await readChatAccountQuota(id, config.proxyUrl ?? null, controller.signal);
-    show(quota.label);
-    if (quota.ordinaryUsageAllowed === false) show("当前无法使用套餐内额度。");
-    if (!quota.limits.length) show("Codex 暂未提供该账号的额度窗口。");
-    for (const limit of quota.limits) {
-      show(limit.name);
-      for (const window of limit.windows) {
-        const slot = window.slot === "primary" ? "主要窗口" : "次要窗口";
-        const minutes = window.durationMinutes;
-        const duration = minutes === null ? slot : minutes % 1440 === 0
-          ? `${minutes / 1440} 天窗口` : minutes % 60 === 0 ? `${minutes / 60} 小时窗口` : `${minutes} 分钟窗口`;
-        const reset = window.resetsAt === null ? "重置时间未知"
-          : `重置于 ${new Date(window.resetsAt * 1000).toLocaleString("zh-CN", { timeZoneName: "short" })}`;
-        const percent = window.remainingPercent.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-        show(`  ${duration} · 剩余 ${percent}% · ${reset}`);
+    if (showLoading) stdout.write("  正在查询余额…");
+    const quota = await readChatAccountQuota(id, config.proxyUrl ?? null, controller.signal).finally(() => {
+      if (showLoading) {
+        stdout.clearLine(0);
+        stdout.cursorTo(0);
       }
-    }
+    });
+    show(formatAccountQuota(quota, stdout.columns || 80));
   } finally {
     process.off("SIGINT", abort);
   }

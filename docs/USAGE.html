@@ -513,7 +513,7 @@ brew update</pre>
               <tr data-search="interactive ai help usage">
                 <td><span class="group-label">基础</span></td>
                 <td><code class="cmd">ai</code></td>
-                <td>打开终端控制台（也可运行 <code>ai tui</code>）。↑↓ 选择，→ 或 Enter 进入二级菜单，← 或 Esc 返回，/ 搜索。首页覆盖工具启动、模型与账号、用量与运行记录、Telegram、API 与部署、维护与诊断。选中用量流水后可筛选并导出 CSV 或 JSON。在「模型与账号 → 管理 ChatGPT 额外账号」选择账号，再选择「查看余额」「重新授权」或「移除账号」。查看余额会显示 Codex 各计量窗口的剩余百分比与本地重置时间。查询使用 Runtime 默认出站代理，不发起模型推理。重新授权须选择同一账号及工作区，添加账号从账号列表进入。</td>
+                <td>打开终端控制台（也可运行 <code>ai tui</code>）。↑↓ 选择，→ 或 Enter 进入二级菜单，← 或 Esc 返回，/ 搜索。首页覆盖工具启动、模型与账号、用量与运行记录、Telegram、API 与部署、维护与诊断。选中用量流水后可筛选并导出 CSV 或 JSON。在「模型与账号 → 管理 ChatGPT 额外账号」选择账号，再选择「查看余额」「重新授权」或「移除账号」。查看余额会以表格显示 Codex 各计量窗口的剩余百分比与本地重置时间，窄终端会逐项显示。查询使用 Runtime 默认出站代理，不发起模型推理。重新授权须选择同一账号及工作区，添加账号从账号列表进入。</td>
                 <td><span class="tag">推荐入口</span></td>
               </tr>
               <tr data-search="version install npm">
@@ -791,6 +791,7 @@ ai image recover "./.ai-image-recovery/响应记录.json"</pre>
                   <li>用 <code>ai failover off</code> 可一键关闭自动降级：之后只尝试选定（或默认 <code>level: 1</code>）的 Provider，失败即报错不切换；<code>ai failover on</code> 恢复，<code>ai failover</code> 查看状态。关闭时同时停用连续响应头超时熔断，不因已有熔断或健康错误缓存跳过所选 Provider，每次 CLI 重试均实际访问上游；单次请求仍有 45 秒超时限制。开关在新启动的 execution 中生效，已有会话需退出后重启。</li>
                   <li>显式指定 Provider 时不会先刷新全部 Provider，而是直接使用该 Provider 的已缓存模型并实际尝试；健康缓存暂时为 <code>error</code> 不会在请求前静默跳过，失败后才进入同模型族的自动切换链。</li>
                   <li>Claude Code 只在提供 Claude 模型的 Provider 间切换；Codex 只在提供 Codex/OpenAI 兼容模型的 Provider 间切换，不跨模型族。</li>
+                  <li>若 Provider 名为 <code>deepseek</code>，默认模型是 <code>deepseek-V4.1-flash</code>，用 <code>ai check deepseek</code> 检查 Codex 是否显示 <code>ready</code>，再运行 <code>ai use codex deepseek</code>。Responses 接口明确报告未实现请求转换时，检查和启动后的模型请求会改用同一 Provider 的 Chat Completions，即使 <code>ai failover off</code> 也生效。</li>
                   <li>只有会产生补全的模型端点（<code>/v1/messages</code>、<code>/v1/chat/completions</code>、<code>/v1/completions</code>、<code>/v1/responses</code>、<code>/v1/embeddings</code>、<code>/v1/images/generations</code>、<code>/v1/images/edits</code>）的带请求体 <code>POST</code> 参与降级：在产生有效输出前遇到连接错误、认证错误、限流或上游故障时，会在同一 Claude Code/Codex 会话内切换 Provider、改写备用模型并显示提示。multipart 参考图上传是例外，不自动重试或轮转。</li>
                   <li>CLI 启动期的无请求体 <code>GET</code> 探测，以及辅助端点（多数中转站未实现的 <code>/v1/messages/count_tokens</code> 等）的 <code>404</code>，都会原样返回给 CLI，既不触发 Provider 轮转，也不计入健康分。</li>
                   <li>一次失败不会立刻换 Provider：限流（<code>429</code>）、<code>5xx</code>、连接层错误和有效输出前的流中断先在当前 Provider 原地重试（默认最多 2 次尝试，退避 300ms 起翻倍），重试额度用尽才轮转；<code>401</code>/<code>403</code>/<code>404</code> 与响应头超时是确定性失败，不重试直接换下一跳。重试成功不计失败、不扣健康分，重试全部失败整段只记一次失败。</li>

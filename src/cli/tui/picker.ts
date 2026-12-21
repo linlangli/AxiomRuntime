@@ -17,6 +17,10 @@ function cellWidth(char: string) {
     : 1;
 }
 
+export function terminalWidth(text: string) {
+  return Array.from(clean(text)).reduce((width, char) => width + cellWidth(char), 0);
+}
+
 function fit(text: string, width: number) {
   let result = "",
     used = 0;
@@ -78,7 +82,7 @@ export function pick<T>(title: string, entries: Entry<T>[], initial?: T, global?
       ? Array.from({ length: Math.max(leftRows.length, rightRows.length, 1) }, (_, i) => {
           const activeLeft = i + firstLeft === pos;
           const row = drawRow(leftRows[i], activeLeft, paneWidth);
-          const cells = Array.from(row).reduce((sum, ch) => sum + cellWidth(ch), 0);
+          const cells = terminalWidth(row);
           const activeRight = inChild && i + firstRight === childPos;
           const child = drawRow(rightRows[i], activeRight, width - paneWidth - 3);
           return (activeLeft ? style(inChild ? "2" : "1;36", row) : row)

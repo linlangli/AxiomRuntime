@@ -101,7 +101,7 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 | 模型发现 | 🟢 | 自动探测并缓存模型目录；`ai models [provider]` 只通过 `GET /models` 刷新并列出指定 Provider 的完整模型，不产生推理 Token |
 | 自适应连接配置 | 🟢 | 输入 Base URL 和 API Key 后，以零 Token 模型发现 + 每协议最多一次 1-token 成功验证，自动选择 `/v1` 与已知认证 header；目录不可用时可显式提供模型并直接验证 Responses/Messages，禁止猜测模型；全部失败则拒绝保存 |
 | 优先级 | 🟢 | 添加时选择 `0..N`；正整数按顺序自动切换，占用则交换到队尾；`level: 0` 只允许显式使用。选择列表行首数字即 level 本身，不再与行号并列。纯图片 Provider 强制为 `level: 0`，不进入自动降级链 |
-| 引擎兼容性过滤 | 🟢 | Claude Code 只选择 Claude 模型；Codex 只选择 `gpt`/`codex`/`grok`/`o`/`openai` 兼容模型；自动切换不跨模型族 |
+| 引擎兼容性过滤 | 🟢 | Claude Code 只选择 Claude 模型；Codex 选择 `gpt`/`codex`/`grok`/`o`/`openai` 及 DeepSeek 兼容模型。关闭自动切换时，Codex 仍可在同一 Provider 内从未实现请求转换的 Responses 接口回退到 Chat Completions |
 | Base URL 自适配 | 🟢 | Claude 去 `/v1`，Codex 保留 |
 | 健康状态缓存 | 🟢 | 写入 `.ai-cache.json` |
 | Provider Key 系统托管 | 🟡 | `SecretStorePort` + `apiKeyRef`；显式迁移与回滚可用，真实 OS 持久性仍需验收；其他凭据未纳入 |
@@ -152,7 +152,7 @@ AxiomRuntime 是一个 **AI Runtime**：统一执行入口 + 受治理的记忆 
 | 参考图隐私与失败边界 | 🟢 | 上传前本地校验，文件名使用通用名称；不记录图片内容、提示词和原始文件名；每个文生图/参考图任务只尝试一个 Provider 一次，不自动重试或跨 Provider fallback；不确定状态报告私密恢复记录路径，避免重复计费 |
 | 图片安全落盘 | 🟢 | 支持 `b64_json`，限制响应/图片大小并以 `0600` 保存 |
 | URL 响应 | 🟢 | 仅输出无凭证的 `https` URL，不自动下载 |
-| 图片 usage | 🟢 | 复用唯一 Transport Proxy/UsageObserver 记录真实 usage |
+| 图片 usage | 🟢 | 复用唯一 Transport Proxy/UsageObserver 记录真实 usage。单图请求或整批任务结束时，无论成功或失败都释放本次执行的监听端口 |
 | 图片响应恢复 | 🟢 | 默认完整响应期限 10 分钟（`AI_GATEWAY_IMAGE_TIMEOUT_MS` 可用正整数毫秒覆盖）；请求前建立 `outputDir/.ai-image-recovery/<uuid>.json` 待完成记录，完整响应在记账和提取前以 `0700`/`0600` 权限私密保存；`ai image recover <response-file>` 只做本地提取，不刷新 Provider、不调用 API、不产生费用；记录存在不表示上游已完成，未收到的响应无法恢复 |
 
 ### 3.5 Telegram Bot 🟢

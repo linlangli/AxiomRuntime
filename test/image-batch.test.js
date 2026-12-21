@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { planImageGeneration, ImagePlanClarificationError } from "../dist/core/images/image-generation-plan.js";
-import { generateImages } from "../dist/core/images/image-generation-service.js";
+import { generateImage, generateImages } from "../dist/core/images/image-generation-service.js";
 import { resolveImageCommandInput } from "../dist/cli/commands/image.js";
 import { writeProviders } from "../dist/core/config/providers-store.js";
 import { upsertProviderCache } from "../dist/core/config/cache-store.js";
@@ -151,6 +151,29 @@ async function fixture(action) {
     await fs.rm(directory, { recursive: true, force: true });
   }
 }
+
+test("single image calls close their own listeners and a batch shares one until completion", async (t) => {
+  await fixture(async ({ directory, server }) => {
+    let reject = false;
+    const baseUrl = await server(async (_req, res) => {
+      res.writeHead(reject ? 400 : 200, { "content-type": "application/json" });
+      res.end(JSON.stringify(reject ? { error: { message: "image rejected" } } : { data: [{ url: "https://images.test/result.png" }] }));
+    });
+    await writeProviders([{ ...provider, baseUrl }]);
+    const input = { provider: provider.name, prompt: "cat", outputDir: directory };
+    const listen = t.mock.method(http.Server.prototype, "listen");
+    t.after(() => {
+      for (const call of listen.mock.calls) if (call.this.listening) call.this.close();
+    });
+
+    await generateImage(input);
+    const batch = await generateImages({ ...input, count: 2 });
+    assert.equal(batch.images.length, 2);
+    reject = true;
+    await assert.rejects(generateImage(input), /image rejected/);
+    assert.deepEqual(listen.mock.calls.map(call => call.this.listening), [false, false, false]);
+  });
+});
 
 test("batch sends ordered per-image sizes, retains partial successes, saves every returned image and records usage once per request", async () => {
   await fixture(async ({ directory, server }) => {

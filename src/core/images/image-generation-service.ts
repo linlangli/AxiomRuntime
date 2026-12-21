@@ -261,7 +261,8 @@ async function generateWithProvider(
   shared?: { proxy?: OpenAiUsageProxy; getCandidate?: () => ImageProviderCandidate; index?: number; remaining?: number; recovery: ImageRecoveryContext; timeoutMs: number }
 ): Promise<GeneratedImage[]> {
   const recovery = shared?.recovery;
-  const usageProxy = shared?.proxy ?? await startOpenAiUsageProxy({
+  const sharedProxy = shared?.proxy;
+  const usageProxy = sharedProxy ?? await startOpenAiUsageProxy({
     provider: candidate.provider, model: candidate.model, tool: "image", engine: "codex",
     upstreamHeadersTimeoutMs: shared?.timeoutMs ?? imageRequestTimeoutMs(), maxAttemptsPerRoute: 1,
     onBufferedResponse: recovery
@@ -327,7 +328,7 @@ async function generateWithProvider(
     }
     return results;
   } finally {
-    if (!shared) await usageProxy.close().catch(() => undefined);
+    if (!sharedProxy) await usageProxy.close().catch(() => undefined);
   }
 }
 

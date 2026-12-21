@@ -282,6 +282,8 @@ CLI 和 Web 通过 `listDesktopClaudeModels` 复用 Provider 目录及验证记�
 
 `ai status` 的“可用”语义是实时协议验证，不是模型名称推断。每个 Provider 先执行零 Token 模型发现，再从每个实际存在的工具模型族中确定性选择一个代表模型；Claude 与 Codex 各最多选择一个模型做 1-token 调用，Codex 必须优先验证 Responses API，只有明确不支持时才回退 Chat Completions。产生 Token 的请求不自动重试，并将 `toolChecks` 独立写入健康缓存。完整模型目录继续保留，不因只验证代表模型而被裁剪。对于具备 `verifiedProtocols` 且已有缓存模型的 Provider，模型目录失败时必须使用已验证缓存模型完成实时协议检查；实时检查成功可覆盖目录失败结论，普通模型刷新也不得因此破坏原健康状态。某工具没有兼容模型时记为 `not_applicable`；收到明确失败响应才记为 `error`。代表模型调用最多等待 30 秒，超时属于不确定结果：工具和 Provider 记为 `unknown`，保留运行候选资格，因为上游可能已经完成请求但响应晚于本地中止。
 
+`isModelCompatible()` 将 `deepseek` 和 `deepseek-*` 模型名（可含命名空间）纳入 Codex 候选，匹配时忽略大小写，调用时保留原始 ID。模型探测和 Transport Proxy 的流式 Responses 请求共用 `isUnimplementedResponsesConversion()`。当上游返回 HTTP `500`、`error.code` 为 `convert_request_failed` 且 `error.message` 为 `not implemented`（可带请求 ID）时，直接在同一 Provider 上改用 Chat Completions，跳过此次 Responses 重试。该协议回退独立于 `failoverDisabled`，其他 `500` 仍按原重试策略处理。
+
 `ai check [provider]` 是同一 core 状态能力的单 Provider 适配器：CLI 只负责显式名称解析或交互选择，`core/status` 负责精确查找并调用 `refreshProvider(..., { verifyRepresentativeModels: true })`。它不得退化为先刷新全部 Provider 再过滤结果，否则会引入不必要的等待和 Token 消耗。
 
 `ai models [provider]` 是模型目录发现适配器，只允许通过 `checkProvider` 发起 `GET /models`，不得调用任何模型推理端点。成功后只替换目标 Provider 的 `models` 缓存，必须保留 `status`、`lastError`、`toolChecks`、熔断状态和健康分数；模型发现失败时不得清空旧目录或改变真实可用性结论。
@@ -371,6 +373,8 @@ Provider 优先取显式 `providerMappings`，其次匹配 Runtime Provider 精�
 `codex-usage.json` 保存开关、启用时间、目录和 Provider 映射，`codex-usage-state.json` 只保存文件路径摘要、游标、检查点及归属/计数元数据（包括原生账户 ID），均使用受限权限原子写入。两者不参与 Web 配置快照恢复，避免恢复旧快照时重新启用采集或回退采集起点。单次扫描读取最多 8 MiB、单行最多 1 MiB，跳过符号链接；刷新 dashboard 或查询每周 Provider 用量触发同步，关闭期间不补录。同步失败只反馈状态，保留账本并允许主页面继续使用。原生 JSONL 不是 Codex 的稳定公开接口，格式变化可能暂停该适配；云端任务和未带受支持来源的记录不在范围内。CLI 与 Web 只调用共享 core 配置 API，Web 保持既有 Host、Origin 和 token 检查，不修改 Codex 配置、凭证或登录状态。
 
 ### 图片生成 🟢
+
+创建 Transport Proxy 的调用方负责在 `finally` 中等待其关闭。单图 `generateImage()` 只传入恢复记录和超时时间，`generateWithProvider()` 自行创建并关闭代理，成功和失败路径都要释放监听端口。批量 `generateImages()` 传入共享代理，各任务复用它，由批次结束时统一关闭。
 
 本地参考图通过可选 core 输入 `imagePaths`（有序数组）接入，兼容旧的单图 `imagePath`；两者不得同时传入，显式空数组被拒绝。CLI 支持重复 `--image <path>` / `--image=<path>`，无提示词的交互流程选择文生图或参考图，逐张输入路径、留空结束。最多 8 张、每张 20 MiB、总计 40 MiB。Core 在任何图片请求前校验全部普通文件并按内容识别 PNG/JPEG/WebP，拒绝 GIF、无效文件和目录；有界读取避免文件增长突破限制。参考图使用通用文件名，以原生 `FormData` 发送到 `/v1/images/edits`：单图保留 `image` 字段，多图按输入顺序追加 `image[]` 字段和 `reference-1.png` 等编号名称，复用同一 execution-scoped Transport Proxy 和 UsageObserver；Transport 对 multipart 字节保持原样，不用 JSON 模型重写破坏上传。图片路径、原始文件名、提示词与图片内容不进入 CLI command usage log。参考图仅尝试一个选定 Provider，禁用自动重试和跨 Provider fallback，显式 Provider 不健康时不得改选备用站。非兼容接口、mask 不在本次能力范围；单图和多图编辑支持由 Provider/模型的实际响应决定。
 

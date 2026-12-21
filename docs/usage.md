@@ -122,7 +122,7 @@ ai
 
 例如，从首页输入 `ChatGPT` 可找到账号管理，输入 `CSV` 可找到用量导出。导出时填写新的文件路径。终端控制台直接使用本地 Runtime，ChatGPT 登录仍需在官方授权页完成。
 
-在「模型与账号 → 管理 ChatGPT 额外账号」选择账号，然后从账号子菜单选择「查看余额」「重新授权」或「移除账号」。查看余额会即时显示 Codex 各计量窗口的剩余百分比与本地重置时间，使用 Runtime 默认出站代理，不发起模型推理。未返回窗口或重置时间时会明确提示。重新授权时，在官方授权页选择同一账号及工作区。添加账号从账号列表进入。
+在「模型与账号 → 管理 ChatGPT 额外账号」选择账号，然后从账号子菜单选择「查看余额」「重新授权」或「移除账号」。查看余额会以表格显示 Codex 各计量窗口的剩余百分比与本地重置时间，窄终端会逐项显示。查询使用 Runtime 默认出站代理，不发起模型推理。未返回窗口或重置时间时会明确提示。重新授权时，在官方授权页选择同一账号及工作区。添加账号从账号列表进入。
 
 ---
 
@@ -217,6 +217,7 @@ ai use claude                          # 默认服务商 + 默认模型
 ai use claude 我的站                    # 指定服务商
 ai use claude 我的站 claude-opus-4-6    # 指定服务商 + 模型
 ai use codex 我的站 gpt-5.5
+ai use codex deepseek                  # 使用名为 deepseek 的服务商
 ai use codex chatgpt                   # 使用 ChatGPT 账号启动 Codex
 ai last                                # 沿用上次的工具、服务商和模型
 ```
@@ -238,7 +239,9 @@ ai last                                # 沿用上次的工具、服务商和模
 - 全局一键关闭自动降级用 `ai failover off`；关闭后只尝试选定（或默认 `level: 1`）的 Provider，失败即报错不切换。`ai failover on` 恢复；无参数 `ai failover` 查看当前状态。关闭自动降级时同时停用连续响应头超时熔断，不因已有熔断或健康错误缓存跳过所选 Provider；每次 CLI 重试均实际访问上游，单次请求超时仍为 45 秒。开关在新启动的 execution 中生效，已有会话需退出后重启
 - `level: 0` → 不参与自动降级；显式指定该 Provider 时只使用它
 - Claude Code 只会选择提供 Claude 模型的 Provider；Codex 只会选择提供 Codex/OpenAI 兼容模型的 Provider，不会跨模型族切换
-- Codex 认 `gpt`、`codex`、`grok`、`o` 系列和 `openai` 开头的模型名
+- Codex 可选 `gpt`、`codex`、`grok`、`o` 系列、`openai` 和 DeepSeek 模型。若默认模型是 `deepseek-V4.1-flash`，直接运行 `ai use codex deepseek` 即可。指定模型时请沿用 `ai models deepseek` 列出的完整名称和大小写。
+
+若服务商的 Responses 接口明确报告未实现请求转换，`ai check deepseek` 和 `ai use codex deepseek` 会改用同一服务商的 Chat Completions 接口。即使设置了 `ai failover off`，这种协议转换仍然生效。可用 `ai check deepseek` 确认 Codex 一栏是否显示 `ready`。
 
 ### 请求级自动切换
 

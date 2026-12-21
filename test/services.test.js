@@ -1510,6 +1510,24 @@ test("setRuntimeFailover persists the flag and clears it on re-enable", async ()
   });
 });
 
+test("Codex selects the DeepSeek default from a mixed catalog with auto-failover disabled", async () => {
+  await withTempHome(async () => {
+    const model = "deepseek-V4.1-flash";
+    await writeProviders([
+      { name: "primary", baseUrl: "https://primary.test/v1", apiKey: "p", mode: "auto", level: 1, model: "gpt-5.5" },
+      { name: "deepseek", baseUrl: "https://mixed.test/v1", apiKey: "d", mode: "auto", level: 2, model }
+    ]);
+    await upsertProviderCache("deepseek", {
+      status: "ok", models: ["claude-opus-4-6", model], lastCheckedAt: "now", lastError: null
+    });
+    await setRuntimeFailover(true);
+
+    const candidates = await resolveProviderCandidatesForTool("codex", "deepseek");
+    assert.deepEqual(candidates.map((item) => [item.provider.name, item.model]), [["deepseek", model]]);
+    assert.equal((await resolveProviderForTool("claude", "deepseek")).model, "claude-opus-4-6");
+  });
+});
+
 test("disabling auto-failover collapses candidate resolution to a single provider", async () => {
   await withTempHome(async () => {
     await writeProviders([

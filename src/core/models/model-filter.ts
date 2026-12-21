@@ -13,7 +13,9 @@ export function isModelCompatible(tool: CliToolType, model: string): boolean {
   if (tool === "claude") {
     return value.includes("claude");
   }
-  return value.includes("gpt") || value.includes("codex") || value.includes("grok") || /^o\d/.test(value) || value.includes("openai");
+  return value.includes("gpt") || value.includes("codex") || value.includes("grok")
+    || /^o\d/.test(value) || value.includes("openai")
+    || /(?:^|\/)deepseek(?:-[^/]+)?$/.test(value);
 }
 
 // 纯图片 Provider 没有任何 Claude/Codex 兼容模型，留在自动降级链上只会在轮转到它时

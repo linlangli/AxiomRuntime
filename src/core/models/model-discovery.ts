@@ -1,5 +1,6 @@
 import { isModelCompatible } from "./model-filter.js";
 import { buildProviderAuthHeaders, getProviderAuthScheme } from "../providers/provider-request-profile.js";
+import { isUnimplementedResponsesConversion } from "../providers/responses-compatibility.js";
 import { loadRuntimeConfig } from "../config/runtime-config.js";
 import { getProxyDispatcher, resolveProviderProxy } from "../network/proxy.js";
 import { fetch as undiciFetch, type Dispatcher } from "undici";
@@ -494,7 +495,7 @@ async function checkOpenAiModel(
     dispatcher
   );
   if (responsesResult.status === "ok" || responsesResult.status === "unknown") return responsesResult;
-  if (!shouldFallbackFromResponses(responsesResult.error)) return responsesResult;
+  if (!responsesResult.responsesUnsupported && !shouldFallbackFromResponses(responsesResult.error)) return responsesResult;
   const chatResult = await checkChatCompletionsModel(provider, model, options, dispatcher);
   return chatResult.status === "ok"
     ? chatResult
@@ -518,7 +519,7 @@ async function postModelProbe(
   model: string,
   options: CallableModelCheckOptions = {},
   dispatcher?: Dispatcher
-): Promise<CallableModelCheck> {
+): Promise<CallableModelCheck & { responsesUnsupported?: boolean }> {
   try {
     const result = await fetchTextWithRetry(url, {
       method: "POST",
@@ -541,6 +542,7 @@ async function postModelProbe(
       return {
         model,
         status: "error",
+        ...(result.responsesUnsupported ? { responsesUnsupported: true } : {}),
         error: `POST ${url} failed with ${response.status} ${response.statusText}${extractErrorMessage(json)}`,
         attempts: result.attempts,
         durationMs: result.durationMs,
@@ -709,6 +711,7 @@ function buildChatCompletionsUrlCandidates(baseUrl: string): string[] {
 
 type FetchTextResult = {
   response?: Response;
+  responsesUnsupported?: boolean;
   text: string;
   error?: string;
   timedOut?: boolean;
@@ -737,9 +740,11 @@ async function fetchTextWithRetry(
     try {
       const response = await fetchWithTimeout(url, init, timeoutMs, dispatcher);
       const text = await response.text();
-      if (!shouldRetryResponse(response) || attempt >= retryDelays.length) {
+      const responsesUnsupported = url.endsWith("/responses") && isUnimplementedResponsesConversion(response.status, text);
+      if (responsesUnsupported || !shouldRetryResponse(response) || attempt >= retryDelays.length) {
         return {
           response,
+          responsesUnsupported,
           text,
           attempts: attempt,
           durationMs: Date.now() - startedAt,

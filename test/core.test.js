@@ -19,6 +19,7 @@ import { isPrivilegedProcess, resolveClaudePermissionMode } from "../dist/core/r
 import { getRunnerEngine, listRunnerEngines } from "../dist/core/runner/engine-registry.js";
 import { buildFailoverSseNotice, formatFailoverSummary } from "../dist/core/runner/failover-notice.js";
 import { startOpenAiUsageProxy } from "../dist/core/runner/openai-usage-proxy.js";
+import { shouldFallbackResponsesToChat } from "../dist/core/runner/openai-usage-responses.js";
 import { buildRunnerArgs, getSecretFingerprint, getToolBaseUrl, resolveRunnerLaunchPolicy, runTool, writeTemporaryClaudeSettings } from "../dist/core/runner/tool-runner.js";
 import { estimateTokenCostUsd } from "../dist/core/usage/pricing.js";
 import { runResolvedProviderCandidates } from "../dist/cli/commands/use.js";
@@ -163,6 +164,10 @@ test("filters compatible models", () => {
   assert.equal(isModelCompatible("claude", "claude-opus-4-6"), true);
   assert.equal(isModelCompatible("codex", "gpt-5.5"), true);
   assert.equal(isModelCompatible("codex", "grok-4.5"), true);
+  assert.equal(isModelCompatible("codex", "deepseek-chat"), true);
+  assert.equal(isModelCompatible("codex", "deepseek-ai/DeepSeek-R1"), true);
+  assert.equal(isModelCompatible("codex", "deepseek-image"), false);
+  assert.equal(isModelCompatible("claude", "deepseek-reasoner"), false);
   assert.equal(isModelCompatible("codex", "claude-opus-4-6"), false);
   assert.equal(pickCompatibleModel("codex", "claude-opus", ["claude-opus", "gpt-5"]), "gpt-5");
 });
@@ -1807,6 +1812,68 @@ test("OpenAI usage proxy streams native Responses without chat translation", asy
       await upstream.close();
     }
   });
+});
+
+test("DeepSeek probe and Codex stream use Chat when the gateway cannot convert Responses", async () => {
+  await withTempHome(async () => {
+    const model = "deepseek-V4.1-flash";
+    const requests = [];
+    const upstream = await startTestServer(async (req, res) => {
+      requests.push(req.url);
+      res.setHeader("content-type", "application/json");
+      if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: model }] }));
+      const body = JSON.parse((await readRequestBody(req)).toString("utf8"));
+      assert.equal(body.model, model);
+      if (req.url === "/v1/responses") {
+        res.statusCode = 500;
+        return res.end(JSON.stringify({
+          error: { code: "convert_request_failed", message: "not implemented (request id: abc)" }
+        }));
+      }
+      assert.equal(req.url, "/v1/chat/completions");
+      res.end(JSON.stringify({
+        model, choices: [{ message: { role: "assistant", content: "OK" } }],
+        usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 }
+      }));
+    });
+    try {
+      const probe = await probeProviderConfiguration({
+        name: "mixed", baseUrl: upstream.url + "/v1", apiKey: "secret", mode: "auto", level: 1, model
+      });
+      const endpoints = ["/v1/responses", "/v1/chat/completions"];
+      assert.deepEqual(requests, ["/v1/models", ...endpoints]);
+      assert.equal(probe.status, "ok");
+      assert.deepEqual(probe.provider.requestProfile.verifiedProtocols, ["openai"]);
+
+      const proxy = await startOpenAiUsageProxy({ provider: probe.provider, model, tool: "codex" });
+      try {
+        const response = await fetch(proxy.baseUrl + "/responses", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model, input: "hi", stream: true })
+        });
+        assert.equal(response.status, 200);
+        assert.match(await response.text(), /"delta":"OK"/);
+        assert.deepEqual(requests.slice(3), endpoints);
+        assert.equal(proxy.getRecords().length, 1);
+        assert.equal(proxy.getRecords()[0].usage.totalTokens, 4);
+      } finally {
+        await proxy.close();
+      }
+    } finally {
+      await upstream.close();
+    }
+  });
+});
+
+test("other HTTP 500 errors do not cause a Responses request to be replayed through Chat", () => {
+  for (const error of [
+    { code: "convert_request_failed", message: "invalid data" },
+    { code: "server_error", message: "not implemented" }
+  ]) {
+    assert.equal(shouldFallbackResponsesToChat({
+      status: 500, contentType: "application/json", bodyText: JSON.stringify({ error })
+    }), false);
+  }
 });
 
 test("OpenAI usage proxy passes through native Responses no-channel errors without chat fallback", async () => {
